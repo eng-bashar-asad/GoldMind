@@ -49,6 +49,8 @@ test('search filter: sold to customers vs sold to traders', async ({ page }) => 
     diamond_pieces: [], gold_stock_lots: [],
   } });
   await page.goto('/inventory-list-ar.html');
+  // search only once signed in (the company is known), or it searches nothing and shows «no results»
+  await page.waitForFunction(() => typeof GOLDMIND_STORE_ID !== 'undefined' && !!GOLDMIND_STORE_ID);
   await page.evaluate(() => { document.getElementById('search-panel').classList.remove('hidden'); });
   const list = page.locator('#search-results-list');
   await page.selectOption('#search-status', 'given_to_trader');
