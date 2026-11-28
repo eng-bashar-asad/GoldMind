@@ -147,3 +147,14 @@ test('PDF export: Arabic words and the brackets at their edges get their own box
   expect(out[1]).toEqual(['عربون', 'DEP-000003', '—', 'راما']);
   expect(out[2]).toEqual([]);                                             // no Arabic: left alone
 });
+
+test('computer: company data — both addresses sit in one row beside the phone; empty drawer still shows in/out tiles', async ({ page }) => {
+  await install(page, { db: base(), realCdn: false });
+  await desk(page);
+  await page.goto('/company-settings-ar.html');
+  await expect(page.locator('#store-form .gm-addr')).toHaveCount(2);
+  await expect(page.locator('#store-form details .gm-contact-grid')).toHaveCount(1);
+  await page.goto('/daily-cashbox-ar.html');
+  await expect(page.locator('#dcKpis .dc-kpi')).toHaveCount(3);
+  await expect(page.locator('#dcKpis')).toContainText('صادر اليوم');
+});

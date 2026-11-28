@@ -1663,6 +1663,8 @@ console.assert(gmMoney(1234.5) === '1,234.50' && gmMoney(null) === '0.00');
   a,button,[role=button],label,summary,select{touch-action:manipulation;-webkit-tap-highlight-color:transparent;}
   button:disabled,[aria-disabled=true]{cursor:not-allowed;opacity:.55;}
   [aria-busy=true]{cursor:progress;}
+  /* wide screens (1600px+, 2026-11-29): list and dashboard pages use the room instead of leaving ~300px empty on each side; forms keep their width */
+  @media (min-width:1600px){main.lg\\:max-w-7xl,main.gm-wide{max-width:1560px;}}
   /* small icon buttons keep their look but get a finger-sized (44px) tap area */
   .gm-hit{position:relative;}
   .gm-hit::before{content:'';position:absolute;left:50%;top:50%;width:max(100%,44px);height:max(100%,44px);transform:translate(-50%,-50%);}
@@ -2217,7 +2219,31 @@ function gmDonut(pct, center, sub) {
     '.gm-sk-b{display:block;border-radius:8px;background:linear-gradient(90deg,rgba(140,130,110,.14) 25%,rgba(140,130,110,.28) 37%,rgba(140,130,110,.14) 63%);background-size:400% 100%;animation:gmSk 1.3s ease infinite}' +
     '.gm-sk-c{width:42px;height:42px;border-radius:12px;flex:none}.gm-sk-l{flex:1;display:grid;gap:8px;min-width:0}' +
     '@keyframes gmSk{0%{background-position:100% 50%}100%{background-position:0 50%}}' +
-    '@media (prefers-reduced-motion: reduce){.gm-sk-b{animation:none}}';
+    '@media (prefers-reduced-motion: reduce){.gm-sk-b{animation:none}}' +
+    /* computer (2026-11-29): the page's own shape — figures, search bar, one table of thin rows, side panel — instead of tall full-width cards */
+    '.gm-skel-d{display:none}' +
+    '@media (min-width:1024px){.gm-skel-m{display:none}.gm-skel-d{display:grid;gap:14px}}' +
+    '.gm-skd-card{background:var(--gm-surface-lowest,#fff);border:1px solid var(--gm-outline-variant,#E7DFCC);border-radius:16px}' +
+    '.gm-skd-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}.gm-skd-kpis>div{display:grid;gap:10px;padding:14px 16px}' +
+    '.gm-skd-bar{display:flex;gap:12px;align-items:center;padding:12px 14px}' +
+    '.gm-skd-main{display:grid;gap:14px;align-items:start}.gm-skd-main.side{grid-template-columns:minmax(0,1fr) minmax(280px,340px)}' +
+    '.gm-skd-table{overflow:hidden}.gm-skd-head{height:40px;background:var(--gm-surface-low,#F7F2E6)}' +
+    '.gm-skd-row{display:grid;grid-template-columns:1.2fr 1fr 1.4fr 1fr .8fr;gap:24px;align-items:center;height:44px;padding:0 16px;border:0;border-radius:0;background:none;border-top:1px solid var(--gm-outline-variant,#E7DFCC)}' +
+    '.gm-skd-side{display:grid;gap:12px}.gm-skd-side>div{display:grid;gap:12px;padding:16px}';
+  function bar(w, h) { return '<span class="gm-sk-b" style="height:' + (h || 10) + 'px;width:' + w + '"></span>'; }
+  // parts: any of "kpis bar table side" (data-skel on #loading-state); default "bar table"
+  function desk(parts) {
+    var has = function (p) { return (' ' + parts + ' ').indexOf(' ' + p + ' ') > -1; };
+    var h = '';
+    if (has('kpis')) { h += '<div class="gm-skd-kpis">'; for (var k = 0; k < 4; k++) h += '<div class="gm-skd-card">' + bar('45%') + bar((50 + k * 9) + '%', 18) + '</div>'; h += '</div>'; }
+    if (has('bar')) h += '<div class="gm-skd-bar gm-skd-card">' + bar('100%', 20) + bar('130px', 20) + bar('130px', 20) + '</div>';
+    var t = '<div class="gm-skd-card gm-skd-table"><div class="gm-skd-head"></div>';
+    for (var i = 0; i < 8; i++) t += '<div class="gm-sk-row gm-skd-row">' + bar((60 + (i * 13) % 30) + '%') + bar((45 + (i * 7) % 35) + '%') + bar((55 + (i * 11) % 40) + '%') + bar('50%') + bar('70%') + '</div>';
+    t += '</div>';
+    var s = '';
+    if (has('side')) { s = '<div class="gm-skd-side">'; for (var j = 0; j < 2; j++) s += '<div class="gm-skd-card">' + bar('40%', 12) + bar('85%') + bar('70%') + bar('60%') + '</div>'; s += '</div>'; }
+    return '<div class="gm-skel gm-skel-d" role="status" aria-label="جارِ التحميل">' + h + '<div class="gm-skd-main' + (s ? ' side' : '') + '">' + t + s + '</div></div>';
+  }
   function rows(n) {
     var h = '';
     for (var i = 0; i < n; i++) {
@@ -2234,7 +2260,8 @@ function gmDonut(pct, center, sub) {
       var b = boxes[i];
       if (!/^\s*(جارِ|جاري) (ال)?تحميل/.test(b.textContent || '') || b.querySelector('.gm-skel')) continue; // only the plain loading text
       b.classList.remove('py-16', 'text-center');
-      b.innerHTML = rows(b.id === 'loading-state' ? 6 : 3);
+      // the page box gets the computer shape first, then the phone rows (each shown only at its own size)
+      b.innerHTML = b.id === 'loading-state' ? desk(b.getAttribute('data-skel') || 'bar table') + rows(6).replace('class="gm-skel"', 'class="gm-skel gm-skel-m"') : rows(3);
     }
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', apply); else apply();

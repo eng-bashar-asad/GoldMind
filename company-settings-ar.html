@@ -39,6 +39,14 @@
             font-size: 18px;
         }</style>
 <style> body { min-height: max(884px, 100dvh); } </style>
+<style>
+/* computer (2026-11-29): the two addresses sit beside the phone in one row instead of three wide rows; contact details in four columns (7 fields, no lone one) */
+@media screen and (min-width:1024px){
+  #store-form>.gm-addr{grid-column:auto}
+  #store-form>.gm-addr textarea{height:3.5rem;padding-top:.95rem;padding-bottom:.95rem}
+  #store-form>details>div.gm-contact-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+}
+</style>
 </head>
 <body class="bg-background text-on-background font-body-md">
 <header class="bg-surface-container-lowest text-primary border-b border-outline-variant z-50 sticky top-0">
@@ -112,12 +120,12 @@
 <button class="h-11 rounded-lg border border-outline-variant text-[13px] font-semibold text-on-surface hover:bg-surface-container-low transition" id="save-secondary-currency-btn" type="button">حفظ العملة الثانوية وسعر الصرف</button>
 </div>
 
-<div class="relative">
+<div class="relative gm-addr">
 <label class="absolute -top-2 right-3 bg-surface-container-lowest px-1 text-[11px] font-semibold text-outline" for="store-address">العنوان بالعربية</label>
 <textarea class="w-full h-24 border border-outline-variant rounded-lg px-4 py-3 focus:ring-1 focus:ring-primary outline-none text-right resize-none" id="store-address" placeholder="الشارع، المدينة، الدولة"></textarea>
 </div>
 
-<div class="relative">
+<div class="relative gm-addr">
 <label class="absolute -top-2 right-3 bg-surface-container-lowest px-1 text-[11px] font-semibold text-outline" for="store-address-en">العنوان بالإنجليزية</label>
 <textarea class="w-full h-24 border border-outline-variant rounded-lg px-4 py-3 focus:ring-1 focus:ring-primary outline-none text-left resize-none" dir="ltr" id="store-address-en" placeholder="Street, City, Country"></textarea>
 </div>
@@ -271,7 +279,7 @@
 <h3 class="font-label-md text-label-md text-secondary font-bold">بيانات التواصل</h3>
 <span class="material-symbols-outlined text-[20px] text-outline transition-transform duration-200 group-open:rotate-180">expand_more</span>
 </summary>
-<div class="pt-4 flex flex-col gap-4">
+<div class="pt-4 flex flex-col gap-4 gm-contact-grid">
 <div class="relative">
 <label class="absolute -top-2 right-3 bg-surface-container-lowest px-1 text-[11px] font-semibold text-outline" for="store-email">البريد الإلكتروني</label>
 <input class="w-full h-14 border border-outline-variant rounded-lg px-4 focus:ring-1 focus:ring-primary outline-none text-right font-data-mono" dir="ltr" id="store-email" placeholder="info@company.com" type="email"/>
