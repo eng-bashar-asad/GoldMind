@@ -1,5 +1,7 @@
 // GoldMind — in-app support assistant (chat). Loaded by supabase-config.js
 // after sign-in (requireGoldMindSession), never on print/login pages.
+// Opened from the side menu («مساعد GoldMind», gm-nav.js) via gmOpenAssistant();
+// no floating button: on phones and computers it covered page controls.
 // Talks to the `assistant` Edge Function with the user's own session, so it
 // only ever sees this company's data and what this staff member may see.
 // The conversation lives in sessionStorage (per company, per tab).
@@ -24,11 +26,8 @@
   window.gmAssistantRender = render; // for tests
 
   const css = `
-  .gma-btn{position:fixed;inset-inline-start:16px;bottom:calc(86px + env(safe-area-inset-bottom));z-index:49;width:52px;height:52px;border-radius:50%;border:0;cursor:pointer;
-    background:var(--gm-primary,#7A6640);color:var(--gm-on-primary,#fff);display:flex;align-items:center;justify-content:center;box-shadow:0 8px 18px rgba(28,26,22,.25)}
-  html.gm-desk .gma-btn{bottom:20px}
-  .gma-btn:focus-visible,.gma-panel button:focus-visible,.gma-panel textarea:focus-visible{outline:2px solid var(--gm-accent,#C9A227);outline-offset:2px}
-  .gma-panel{position:fixed;z-index:10030;inset-inline-start:12px;bottom:calc(12px + env(safe-area-inset-bottom));width:min(420px,calc(100vw - 24px));height:min(620px,calc(100dvh - 24px));
+  .gma-panel button:focus-visible,.gma-panel textarea:focus-visible{outline:2px solid var(--gm-accent,#C9A227);outline-offset:2px}
+  .gma-panel{position:fixed;z-index:10030;inset-inline-end:12px;bottom:calc(12px + env(safe-area-inset-bottom));width:min(420px,calc(100vw - 24px));height:min(620px,calc(100dvh - 24px));
     display:none;flex-direction:column;direction:rtl;font-family:var(--gm-font-family,Arial),Arial,sans-serif;background:var(--gm-bg-elevated,#fff);color:var(--gm-on-surface,#1C1A16);
     border:1px solid var(--gm-outline-variant,#E4DAC0);border-radius:16px;box-shadow:0 18px 48px rgba(28,26,22,.28);overflow:hidden}
   .gma-panel.open{display:flex}.gma-panel.hidden{display:none}
@@ -53,11 +52,6 @@
   @media (prefers-reduced-motion: reduce){.gma-dots::after{animation:none}}`;
   const st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
 
-  const btn = document.createElement('button');
-  btn.type = 'button'; btn.className = 'gma-btn'; btn.id = 'gmAssistantBtn';
-  btn.setAttribute('aria-label', 'مساعد GoldMind'); btn.setAttribute('aria-expanded', 'false');
-  btn.innerHTML = '<span class="material-symbols-outlined" aria-hidden="true">support_agent</span>';
-
   const panel = document.createElement('section');
   // closed = class 'hidden': gm-nav.js treats any [role=dialog]:not(.hidden) as open
   // and pauses the phone gestures (swipe back, pull to refresh) while it is.
@@ -71,7 +65,7 @@
       <textarea id="gmaInput" rows="1" maxlength="2000" placeholder="اكتب سؤالك..." aria-label="سؤالك للمساعد"></textarea>
       <button type="submit" class="gma-send" id="gmaSend" aria-label="إرسال"><span class="material-symbols-outlined" aria-hidden="true">send</span></button>
     </form>`;
-  document.body.append(btn, panel);
+  document.body.append(panel);
 
   const list = panel.querySelector('#gmaList'), input = panel.querySelector('#gmaInput'), send = panel.querySelector('#gmaSend');
   let busy = false;
@@ -112,12 +106,13 @@
     busy = false; send.disabled = false; input.focus();
   }
 
+  let returnFocus = null;
   function open(on) {
-    panel.classList.toggle('open', on); panel.classList.toggle('hidden', !on); btn.style.display = on ? 'none' : '';
-    btn.setAttribute('aria-expanded', String(on));
-    if (on) { paint(); input.focus(); } else btn.focus();
+    if (on) returnFocus = document.activeElement;
+    panel.classList.toggle('open', on); panel.classList.toggle('hidden', !on);
+    if (on) { paint(); input.focus(); } else if (returnFocus && returnFocus.focus && returnFocus.getClientRects().length) returnFocus.focus();
   }
-  btn.onclick = () => open(true);
+  window.gmOpenAssistant = () => open(true); // side menu item «مساعد GoldMind» (gm-nav.js)
   panel.querySelector('#gmaClose').onclick = () => open(false);
   panel.querySelector('#gmaClear').onclick = () => { msgs = []; save(); paint(); input.focus(); };
   panel.querySelector('#gmaForm').onsubmit = (e) => { e.preventDefault(); ask(input.value); };

@@ -635,7 +635,7 @@
   function favs() { try { var f = JSON.parse(lsGet(FAV_KEY) || 'null'); if (Array.isArray(f)) return f; } catch (e) { /* ignore */ } return FAV_DEFAULT.slice(); }
   function linkHtml(x, fav) {
     return '<a class="gn-a' + (fav ? ' gn-fav' : '') + (x[0] === page ? ' here' : '') + '" href="' + x[0] + '"' + (x[3] ? ' data-nav-perm="' + x[3] + '"' : '') + '><span class="material-symbols-outlined">' + x[1] + '</span><span>' + esc(x[2]) + '</span>'
-      + (x[0] === '#tz' ? '' : '<button type="button" class="gn-star" data-href="' + x[0] + '" aria-label="إضافة إلى المفضّلة أو إزالتها"><span class="material-symbols-outlined">star</span></button>') + '</a>';
+      + (x[0] === '#tz' || x[0] === '#assistant' ? '' : '<button type="button" class="gn-star" data-href="' + x[0] + '" aria-label="إضافة إلى المفضّلة أو إزالتها"><span class="material-symbols-outlined">star</span></button>') + '</a>';
   }
   function renderFavs() {
     var d = document.getElementById('gmNav'); if (!d) return;
@@ -796,6 +796,7 @@
     palRows.forEach(function (r) {
       r.addEventListener('click', function (e) {
         if (r.getAttribute('href') === '#tz') { e.preventDefault(); palClose(); if (typeof gmOpenTimezonePicker === 'function') gmOpenTimezonePicker(); return; }
+        if (r.getAttribute('href') === '#assistant') { e.preventDefault(); palClose(); gmNavAssistant(); return; }
         palClose();
       });
     });
@@ -900,6 +901,8 @@
       + '<div class="gn-style" role="radiogroup" aria-label="شكل القائمة"><button type="button" role="radio" data-st="light"><span class="material-symbols-outlined">light_mode</span>فاتحة</button><button type="button" role="radio" data-st="dark"><span class="material-symbols-outlined">dark_mode</span>غامقة</button></div>'
       + '<div class="gn-pages"><span>الصفحات</span><div class="gn-style" role="radiogroup" aria-label="شكل الصفحات"><button type="button" role="radio" data-gl="1">زجاجية</button><button type="button" role="radio" data-gl="0">عادية</button></div></div>'
       + '<button type="button" class="gn-search" aria-label="بحث (Ctrl+K)"><span class="material-symbols-outlined">search</span><span class="gn-st">ابحث عن صفحة أو عميل أو باركود…</span><kbd>Ctrl K</kbd></button><nav>'
+      // in-app support assistant (gm-assistant.js): pinned on top, no floating button over the pages
+      + linkHtml(['#assistant', 'smart_toy', 'مساعد GoldMind'], false)
       + '<div class="gn-sec"><span>المفضّلة</span><button type="button" class="gn-favedit">تعديل</button></div><div class="gn-favlist"></div><div class="gn-sec"><span>كل الصفحات</span></div>';
     GROUPS.forEach(function (g) {
       var here = g.l.some(function (x) { return x[0] === page; });
@@ -946,6 +949,8 @@
         g.classList.toggle('open', open); b.setAttribute('aria-expanded', String(open));
       });
     });
+    var asst = d.querySelector('a[href="#assistant"]');
+    if (asst) asst.addEventListener('click', function (e) { e.preventDefault(); close(); gmNavAssistant(); });
     var tz = d.querySelector('a[href="#tz"]');
     if (tz) tz.addEventListener('click', function (e) { e.preventDefault(); close(); if (typeof gmOpenTimezonePicker === 'function') gmOpenTimezonePicker(); });
     document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && d.classList.contains('open')) close(); });
@@ -962,6 +967,11 @@
     d.classList.remove('open'); d.setAttribute('aria-hidden', 'true');
     document.getElementById('gmNavOverlay').classList.remove('open');
     document.body.classList.remove('gm-nav-open', 'gm-drawer-open');
+  }
+  // «مساعد GoldMind» (gm-assistant.js, loaded after sign-in); before it is ready, the support page
+  function gmNavAssistant() {
+    if (typeof window.gmOpenAssistant === 'function') window.gmOpenAssistant();
+    else location.href = 'support-contact-ar.html';
   }
   window.openNavDrawer = open;
   window.closeNavDrawer = close;
