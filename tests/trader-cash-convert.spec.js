@@ -33,6 +33,8 @@ test('convert gold balance to cash, then pay cash out', async ({ page }) => {
   await expect.poll(() => calls.some(c => c.name === 'trader_gold_to_cash')).toBe(true);
   expect(JSON.parse(calls.find(c => c.name === 'trader_gold_to_cash').body)).toMatchObject({ p_trader: 't1', p_weight: 100, p_karat: 24, p_price: 110, p_direction: 'we_owe_gold' });
 
+  // the page reloads the trader after saving and closes every form: wait for that, or it closes the next one
+  await expect(page.locator('#trader-convert-form')).toHaveClass(/hidden/);
   await page.click('button:has-text("صرف كاش")');
   await expect(page.locator('#trader-cash-form')).not.toHaveClass(/hidden/);
   await expect(page.locator('#trader-convert-form')).toHaveClass(/hidden/);

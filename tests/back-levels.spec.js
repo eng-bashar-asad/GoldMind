@@ -10,7 +10,10 @@ test('piece arrows: back returns to the stock list, not to the previous piece', 
   await page.goto('/inventory-list-ar.html?box=' + encodeURIComponent('قطع ذهبية') + '&k=18');
   await page.evaluate(() => sessionStorage.setItem('gm_piece_nav', JSON.stringify(['a1', 'a2', 'a3'])));
   await page.goto('/piece-edit-ar.html?id=a1');
+  // the arrows work once the piece has loaded («القطعة 1 من 3»); a click before that does nothing
+  await expect(page.locator('#pcPos')).toContainText('1');
   await page.locator('#pcNext').click(); await page.waitForURL(/id=a2/);
+  await expect(page.locator('#pcPos')).toContainText('2');
   await page.locator('#pcNext').click(); await page.waitForURL(/id=a3/);
   await page.evaluate(() => gmSmartBack('index-ar.html'));
   await page.waitForURL(/inventory-list-ar\.html/);
