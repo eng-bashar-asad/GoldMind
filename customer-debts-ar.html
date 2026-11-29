@@ -589,6 +589,14 @@ function renderMovementsList() {
   }
   emptyEl.classList.add('hidden');
   const dateOf = at => gmFormatDateTime(at, { day: 'numeric', month: 'short', year: 'numeric' });
+  // phone (بشار 2026-11-29): each card ends with the account balance after it — لنا / علينا.
+  // The computer table has its own «الرصيد» column, so its expanded rows don't repeat it.
+  const desk = window.matchMedia('(min-width:1024px)').matches;
+  const balLine = e => desk ? '' : `
+        <div class="cd-bal flex items-center justify-between gap-2 mt-2 pt-2 border-t border-outline-variant text-[12px]">
+          <span class="text-on-surface-variant">الرصيد بعد الحركة</span>
+          <span class="font-data-mono font-bold" style="color:${e.bal > 0.005 ? '#1B5E20' : e.bal < -0.005 ? '#8A2A1E' : 'inherit'}">${fmt(Math.abs(e.bal))}${e.bal > 0.005 ? ' لنا' : e.bal < -0.005 ? ' علينا' : ''}</span>
+        </div>`;
 
   const cardHtml = e => {
     if (e.kind === 'inv') {
@@ -608,7 +616,7 @@ function renderMovementsList() {
         <div class="flex items-center justify-between gap-2 mt-1">
           <span class="text-[11px] text-secondary font-semibold">فتح الفاتورة (الأوزان والصور) ←</span>
           ${(i.type === 'sale' || i.type === 'return') && !cancelled ? `<button type="button" onclick="event.preventDefault(); event.stopPropagation(); gmInvoiceProfitPopup('${i.id}')" class="gm-profit-btn h-8 px-3 border rounded-lg text-[11px] font-semibold items-center gap-1" style="color:#3F6B47;border-color:#3F6B47"><span class="material-symbols-outlined text-[14px]">trending_up</span> ربح الفاتورة</button>` : ''}
-        </div>
+        </div>${balLine(e)}
       </a>`;
     }
     const m = e.m;
@@ -627,7 +635,7 @@ function renderMovementsList() {
         </div>
         <p class="text-[13px] font-data-mono font-bold ${isIncrease ? 'text-success' : 'text-error'}">${Number(m.cash_amount || 0) !== 0 ? (isIncrease ? '+' : '-') + fmt(m.cash_amount) : ''}${goldLine}</p>
         ${m.notes && !closed ? `<p class="text-[12px] text-on-surface-variant mt-1">${gmEscapeHtml(m.notes)}</p>` : ''}
-        ${m.invoice && m.invoice.invoice_number && !closed ? `<p class="text-[11px] text-outline mt-1">فاتورة: ${gmEscapeHtml(m.invoice.invoice_number)}</p>` : ''}
+        ${m.invoice && m.invoice.invoice_number && !closed ? `<p class="text-[11px] text-outline mt-1">فاتورة: ${gmEscapeHtml(m.invoice.invoice_number)}</p>` : ''}${balLine(e)}
         ${m.source === 'discount' && mine ? `<div class="flex gap-2 mt-2">
           <button type="button" onclick="editDiscount('${m.id}')" class="flex-1 h-9 border border-outline-variant rounded-lg text-[12px] font-semibold">تعديل الخصم</button>
           <button type="button" onclick="deleteDiscount('${m.id}')" class="flex-1 h-9 border border-error text-error rounded-lg text-[12px] font-semibold">حذف الخصم</button></div>` : ''}
