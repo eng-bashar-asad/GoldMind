@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict lB96BvErP8ZlREhsvhAxfI35HOxd8TPO18RmIsgQ8BCStqskVV2vTbYeuOJ67h4
+\restrict MGMuNHu4LJzJIo2Cxfy0gCHjuamTHBUBnqu5FsBZeWJbn19ZSLh7NDpsdnisP4I
 
 
 SET statement_timeout = 0;
@@ -2176,6 +2176,53 @@ CREATE FUNCTION public.gm_invoice_daily_rewrite(p_invoice uuid) RETURNS void
                                                                                                                                                                                                                                                                                                                                                                                                                         end if;
                                                                                                                                                                                                                                                                                                                                                                                                                           perform sync_invoice_bank_part(p_invoice);
                                                                                                                                                                                                                                                                                                                                                                                                                           end $$;
+
+
+--
+-- Name: gm_invoice_edit_debt_to_daily(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gm_invoice_edit_debt_to_daily() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+    declare inv record; g text; amt numeric; pair_in uuid; pair_out uuid; cur_amt numeric; cur text; me uuid;
+    begin
+      if new.source is distinct from 'invoice_edit' or new.invoice_id is null or coalesce(new.cash_amount, 0) <= 0 then return new; end if;
+        select i.id, i.store_id, i.invoice_number, i.type, i.pay_currency, i.pay_fx_rate, coalesce(c.name, '') cname into inv
+            from invoices i left join customers c on c.id = i.customer_id where i.id = new.invoice_id;
+              if inv.id is null or inv.type <> 'sale' then return new; end if;
+                g := 'debt_' || substr(replace(inv.id::text, '-', ''), 1, 12);
+                  amt := case when inv.pay_currency is not null and inv.pay_fx_rate > 0 then round(new.cash_amount * inv.pay_fx_rate, 2) else new.cash_amount end;
+                    select id, amount into pair_in, cur_amt from daily_cash_log where store_id = inv.store_id and link_group = g and direction = 'in' order by created_at limit 1;
+                      select id into pair_out from daily_cash_log where store_id = inv.store_id and link_group = g and direction = 'out' order by created_at limit 1;
+
+                        if pair_in is not null then
+                            cur_amt := round(cur_amt + case when new.movement_type = 'debt_increase' then amt else -amt end, 2);
+                                if cur_amt <= 0.009 then
+                                      delete from daily_cash_log where store_id = inv.store_id and link_group = g;
+                                          else
+                                                update daily_cash_log set amount = cur_amt where id in (pair_in, pair_out);
+                                                    end if;
+                                                      elsif new.movement_type = 'debt_increase' then
+                                                          -- a cash sale edited onto debt: the same pair a new sale on debt gets
+                                                              select coalesce(nullif(upper(currency), ''), 'AED') into cur from stores where id = inv.store_id;
+                                                                  if inv.pay_currency is not null and inv.pay_fx_rate > 0 then cur := upper(inv.pay_currency); end if;
+                                                                      select id into me from staff where user_id = auth.uid() and store_id = inv.store_id limit 1;
+                                                                          insert into daily_cash_log (store_id, operation_type, direction, amount, currency, notes, created_by, link_group)
+                                                                              values (inv.store_id, 'مبيعات لـ ' || inv.cname, 'in', amt, cur, inv.invoice_number || ' — بالدين', me, g),
+                                                                                         (inv.store_id, 'دين على ' || inv.cname, 'out', amt, cur, inv.invoice_number, me, g);
+                                                                                             cur_amt := amt;
+                                                                                               end if;
+
+                                                                                                 -- no debt left: the sale row is a plain sale again (it said «تحصيل جزئي … (X نقداً)»)
+                                                                                                   if coalesce(cur_amt, 0) <= 0.009 then
+                                                                                                       update daily_cash_log set notes = inv.invoice_number
+                                                                                                            where store_id = inv.store_id and notes like 'تحصيل جزئي %'
+                                                                                                                   and cash_movement_id in (select id from cash_movements where invoice_id = inv.id);
+                                                                                                                     end if;
+                                                                                                                       return new;
+                                                                                                                       end $$;
 
 
 --
@@ -10378,6 +10425,13 @@ CREATE TRIGGER trg_invoice_bank_part_sync AFTER UPDATE ON public.invoices FOR EA
 
 
 --
+-- Name: customer_debts trg_invoice_edit_debt_to_daily; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_invoice_edit_debt_to_daily AFTER INSERT ON public.customer_debts FOR EACH ROW EXECUTE FUNCTION public.gm_invoice_edit_debt_to_daily();
+
+
+--
 -- Name: invoices trg_invoice_salesperson; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -13869,6 +13923,14 @@ GRANT ALL ON FUNCTION public.gm_invoice_daily_rewrite(p_invoice uuid) TO service
 
 
 --
+-- Name: FUNCTION gm_invoice_edit_debt_to_daily(); Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON FUNCTION public.gm_invoice_edit_debt_to_daily() TO authenticated;
+GRANT ALL ON FUNCTION public.gm_invoice_edit_debt_to_daily() TO service_role;
+
+
+--
 -- Name: FUNCTION gm_invoice_items_audit_guard(); Type: ACL; Schema: public; Owner: -
 --
 
@@ -15782,5 +15844,5 @@ ALTER DEFAULT PRIVILEGES FOR ROLE supabase_admin IN SCHEMA public GRANT ALL ON T
 -- PostgreSQL database dump complete
 --
 
-\unrestrict lB96BvErP8ZlREhsvhAxfI35HOxd8TPO18RmIsgQ8BCStqskVV2vTbYeuOJ67h4
+\unrestrict MGMuNHu4LJzJIo2Cxfy0gCHjuamTHBUBnqu5FsBZeWJbn19ZSLh7NDpsdnisP4I
 
