@@ -304,7 +304,8 @@ function editDeposit() {
   const ci = document.getElementById('customer-input');
   ci.value = c ? custLabel(c) : ((EDIT.customer && EDIT.customer.name) || ''); ci.disabled = true;
   document.getElementById('amount-input').value = Number(EDIT.amount);
-  document.getElementById('amount-input').disabled = EDIT.left < Number(EDIT.amount) - 0.009; // used on an invoice
+  // used on an invoice, or it is the value of scrap gold bought from the customer (its amount follows that purchase invoice)
+  document.getElementById('amount-input').disabled = EDIT.left < Number(EDIT.amount) - 0.009 || !!EDIT.source_invoice_id;
   document.getElementById('method-input').value = EDIT.method; document.getElementById('method-input').disabled = true;
   document.getElementById('to-cashbox').checked = EDIT.in_cashbox !== false; document.getElementById('to-cashbox').disabled = true;
   document.getElementById('notes-input').value = EDIT.notes || '';

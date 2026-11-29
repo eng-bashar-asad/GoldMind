@@ -539,7 +539,7 @@ const ORG_BRANCHES = {}; // id -> {name, can_open_invoices}
 const otherBranch = sid => sid && sid !== GOLDMIND_STORE_ID ? (ORG_BRANCHES[sid] || { name: 'فرع آخر', can_open_invoices: false }) : null;
 const branchTag = sid => { const b = otherBranch(sid); return b ? `<span class="text-[11px] text-on-surface-variant mr-1">(${gmEscapeHtml(b.name || 'فرع آخر')})</span>` : ''; };
 const INV_TYPE = { sale: 'فاتورة بيع', return: 'مرتجع مبيعات', buyRetail: 'شراء من العميل', buyTrader: 'فاتورة شراء' };
-const PAY_LABEL = { cash: 'نقدي', bank: 'فيزا / بنك', credit: 'دين', mixed: 'دفعة جزئية' };
+const PAY_LABEL = { cash: 'نقدي', bank: 'فيزا / بنك', credit: 'دين', mixed: 'دفعة جزئية', deposit: 'عربون لحسابه' };
 async function gmLoadCustomerInvoices(customerId) {
   if (!invoicesByCustomer[customerId]) {
     const { data } = await goldmindClient.from('invoices')

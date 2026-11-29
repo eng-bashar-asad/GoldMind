@@ -108,8 +108,29 @@
 </div>
 
 <div id="retail-block" class="hidden">
-<label class="block text-[12px] font-semibold text-on-surface-variant mb-2" for="retail-name">اسم البائع (اختياري)</label>
-<input class="w-full h-12 border border-outline-variant rounded-lg px-3 text-right" id="retail-name" placeholder="مثال: زبون، أو اسم البائع"/>
+<!-- the seller is a real customer (بشار 2026-11-29): picked from the customers, or added here in one step -->
+<div id="cust-selected" class="hidden items-center justify-between bg-surface-container-low rounded-lg p-3">
+<div>
+<div class="font-bold" id="cust-selected-name"></div>
+<div class="text-on-surface-variant text-sm font-data-mono" id="cust-selected-phone" dir="ltr"></div>
+</div>
+<button type="button" onclick="clearSellerCustomer()" class="text-error text-sm font-semibold min-h-[44px] px-2">تغيير</button>
+</div>
+<div id="cust-search-block" class="space-y-3">
+<label class="block text-[12px] font-semibold text-on-surface-variant" for="retail-name">الزبون البائع</label>
+<div class="relative">
+<input class="w-full h-12 px-10 border border-outline-variant rounded-lg text-right" id="retail-name" autocomplete="off" placeholder="ابحث باسم الزبون أو هاتفه..."/>
+<span class="absolute right-3 top-3 material-symbols-outlined text-outline" aria-hidden="true">search</span>
+</div>
+<div id="cust-results" class="space-y-2"></div>
+<div class="hidden space-y-2 border border-outline-variant rounded-lg p-3" id="new-cust-form">
+<p class="text-[12px] font-semibold text-on-surface-variant">زبون جديد</p>
+<input class="w-full h-12 border border-outline-variant rounded-lg px-3 text-right" id="new-cust-name" placeholder="اسم الزبون" aria-label="اسم الزبون"/>
+<input class="w-full h-12 border border-outline-variant rounded-lg px-3 text-left font-data-mono" dir="ltr" inputmode="tel" id="new-cust-phone" placeholder="رقم الهاتف (اختياري)" aria-label="رقم الهاتف"/>
+<button type="button" onclick="saveNewSellerCustomer()" id="new-cust-save" class="w-full h-11 bg-primary text-white rounded-lg text-sm font-semibold">حفظ الزبون واختياره</button>
+</div>
+<p class="text-[11.5px] text-on-surface-variant">بدون اختيار زبون تُسجَّل الفاتورة دفعاً نقدياً بدون اسم. العربون يحتاج زبوناً.</p>
+</div>
 <div class="mt-4 pt-3 border-t border-outline-variant space-y-3" id="seller-id-block">
 <p class="text-[12px] font-semibold text-on-surface-variant">هوية البائع (اختياري)</p>
 <div class="grid grid-cols-2 gap-3">
@@ -395,7 +416,7 @@
 <span class="font-data-mono" id="trader-debt-total">0.00</span>
 </div>
 <div class="pt-2 flex justify-between items-end">
-<span class="text-primary font-bold font-headline-md text-headline-md">الإجمالي النقدي المدفوع الآن</span>
+<span class="text-primary font-bold font-headline-md text-headline-md" id="grand-total-label">الإجمالي النقدي المدفوع الآن</span>
 <span class="text-primary font-bold text-headline-md font-headline-md" id="grand-total">0.00</span>
 </div>
 </div>
@@ -409,7 +430,12 @@
 <span class="material-symbols-outlined mb-1">receipt_long</span>
 <span class="font-label-md text-label-md">دين على حساب التاجر</span>
 </button>
+<button class="hidden flex-col items-center justify-center p-4 rounded-xl border border-outline-variant bg-white text-on-surface-variant transition-all active:scale-95" id="pay-deposit" onclick="selectPayment('deposit')">
+<span class="material-symbols-outlined mb-1" aria-hidden="true">account_balance_wallet</span>
+<span class="font-label-md text-label-md">عربون لحساب الزبون</span>
+</button>
 </div>
+<p id="deposit-hint" class="hidden text-[12px] text-on-surface-variant bg-surface-container-low rounded-lg p-3">لا يُدفع شيء الآن ولا يتغيّر الصندوق: يُسجَّل المبلغ عربوناً (رصيداً) لصالح الزبون، يستعمله بفاتورة بيع لاحقة أو يسترجعه نقداً من صفحة العربون.</p>
 
 <!-- cash paid in several currencies (بشار 2026-11-22) -->
 <div id="split-wrap" class="space-y-2">
@@ -468,6 +494,7 @@
     let purchaseType = 'buyTrader';
     let selectedTrader = null;
     let selectedPaymentMethod = 'cash';
+    let sellerCustomer = null; // buying scrap: the customer who sells it (needed for a deposit on their account)
     let attachmentFile = null;
     let itemMode = 'piece'; // 'piece' | 'bulk' | 'diamond'
     let diamondsEnabled = false;
@@ -522,12 +549,12 @@
 
     function saveDraftToLocalStorage() {
         try {
-            if (cart.length === 0 && !selectedTrader) {
+            if (cart.length === 0 && !selectedTrader && !sellerCustomer) {
                 localStorage.removeItem(DRAFT_KEY);
                 return;
             }
             localStorage.setItem(DRAFT_KEY, JSON.stringify({
-                cart, cartCounter, purchaseType, selectedTrader, selectedPaymentMethod,
+                cart, cartCounter, purchaseType, selectedTrader, selectedPaymentMethod, sellerCustomer,
                 pcur: gmPCurOn() ? { code: PCUR.code, rate: PCUR.rate } : null,
                 savedAt: new Date().toISOString()
             }));
@@ -559,6 +586,7 @@
         if (draft.purchaseType) setPurchaseType(draft.purchaseType);
         selectedPaymentMethod = draft.selectedPaymentMethod || 'cash';
         if (draft.selectedTrader) pickTrader(draft.selectedTrader);
+        if (draft.sellerCustomer) pickSellerCustomer(draft.sellerCustomer);
         selectPayment(selectedPaymentMethod);
         renderCart();
     }
@@ -631,10 +659,12 @@
         document.getElementById('trader-block').classList.toggle('hidden', type !== 'buyTrader');
         document.getElementById('retail-block').classList.toggle('hidden', type !== 'buyRetail');
         document.getElementById('counterparty-label').textContent = type === 'buyTrader' ? 'معلومات التاجر' : 'معلومات البائع';
-        document.getElementById('payment-options').classList.toggle('hidden', type !== 'buyTrader');
+        // trader: cash / debt on the trader — customer: cash / deposit on the customer's account
+        document.getElementById('pay-credit').classList.toggle('hidden', type !== 'buyTrader');
+        document.getElementById('pay-deposit').classList.toggle('hidden', type !== 'buyRetail');
         document.getElementById('ocr-photo-btn').classList.toggle('hidden', type !== 'buyTrader');
         document.getElementById('ocr-result-note').classList.add('hidden');
-        if (type !== 'buyTrader') selectPayment('cash');
+        if (selectedPaymentMethod === (type === 'buyTrader' ? 'deposit' : 'credit')) selectPayment('cash'); else selectPayment(selectedPaymentMethod);
         // Buying from an individual is scrap by weight: it goes to the scrap box and
         // never gets a barcode, so the single-piece option is not offered.
         document.getElementById('itemModePiece').classList.toggle('hidden', type === 'buyRetail');
@@ -881,7 +911,10 @@
         const active = 'flex flex-col items-center justify-center p-4 rounded-xl border border-primary bg-primary text-white transition-all active:scale-95';
         const inactive = 'flex flex-col items-center justify-center p-4 rounded-xl border border-outline-variant bg-white text-on-surface-variant transition-all active:scale-95';
         cashBtn.className = mode === 'cash' ? active : inactive;
-        creditBtn.className = mode === 'credit' ? active : inactive;
+        creditBtn.className = (mode === 'credit' ? active : inactive) + (purchaseType === 'buyTrader' ? '' : ' hidden');
+        document.getElementById('pay-deposit').className = (mode === 'deposit' ? active : inactive) + (purchaseType === 'buyRetail' ? '' : ' hidden');
+        document.getElementById('deposit-hint').classList.toggle('hidden', mode !== 'deposit');
+        document.getElementById('grand-total-label').textContent = mode === 'deposit' ? 'يُسجَّل عربوناً لحساب الزبون' : 'الإجمالي النقدي المدفوع الآن';
         document.getElementById('daily-opt').classList.toggle('hidden', mode !== 'cash'); // only cash touches the daily box
         updateFabFeeVisibility();
         renderCart();
@@ -970,6 +1003,76 @@
         document.getElementById('new-trader-form').classList.add('hidden');
         document.getElementById('new-trader-name').value = '';
         document.getElementById('new-trader-phone').value = '';
+    }
+
+    // ---------- Seller customer (buying scrap from a customer) ----------
+    const custInput = document.getElementById('retail-name');
+    const custResults = document.getElementById('cust-results');
+    let custTimer;
+    custInput.addEventListener('input', () => {
+        clearTimeout(custTimer);
+        const q = custInput.value.trim();
+        if (!q) { custResults.innerHTML = ''; document.getElementById('new-cust-form').classList.add('hidden'); return; }
+        custTimer = setTimeout(() => searchSellerCustomers(q), 350);
+    });
+    async function searchSellerCustomers(q) {
+        const session = await requireGoldMindSession('login-entry-ar.html');
+        if (!session) return;
+        const safe = q.replace(/[,()%*]/g, ' ').trim(); // characters that would break the search filter
+        const { data, error } = await goldmindClient.from('customers').select('id, name, phone, id_type, id_number')
+            .in('store_id', await gmOrgStoreIds()) // any branch of the organization
+            .or(`name.ilike.%${safe}%,phone.ilike.%${safe}%`).limit(8);
+        if (custInput.value.trim() !== q) return; // a newer search is on its way
+        if (error) { custResults.innerHTML = `<div class="text-error text-sm">خطأ بالبحث: ${gmEscapeHtml(error.message)}</div>`; return; }
+        const rows = (data || []).map((c, i) => `
+            <button type="button" class="w-full flex items-center justify-between bg-surface-container-low rounded-lg p-3 text-right active:scale-[0.98] transition-all" data-i="${i}">
+                <span><span class="block font-bold">${gmEscapeHtml(c.name)}</span><span class="block text-on-surface-variant text-sm font-data-mono" dir="ltr">${gmEscapeHtml(c.phone || '')}</span></span>
+                <span class="material-symbols-outlined text-primary" aria-hidden="true">chevron_left</span>
+            </button>`).join('');
+        custResults.innerHTML = rows + `<button type="button" id="cust-add-btn" class="w-full min-h-[44px] flex items-center justify-center gap-2 border border-primary text-primary font-semibold rounded-lg">
+            <span class="material-symbols-outlined" aria-hidden="true">person_add</span> إضافة «${gmEscapeHtml(q)}» كزبون جديد</button>`;
+        custResults.querySelectorAll('button[data-i]').forEach(b => b.addEventListener('click', () => pickSellerCustomer(data[+b.dataset.i])));
+        document.getElementById('cust-add-btn').addEventListener('click', () => {
+            const digits = /^[+\d\s-]+$/.test(q);
+            document.getElementById('new-cust-name').value = digits ? '' : q;
+            document.getElementById('new-cust-phone').value = digits ? q : '';
+            document.getElementById('new-cust-form').classList.remove('hidden');
+            document.getElementById(digits ? 'new-cust-name' : 'new-cust-phone').focus();
+        });
+    }
+    function pickSellerCustomer(c) {
+        sellerCustomer = { id: c.id, name: c.name, phone: c.phone || '' };
+        document.getElementById('cust-selected-name').textContent = c.name;
+        document.getElementById('cust-selected-phone').textContent = c.phone || '';
+        document.getElementById('cust-selected').classList.remove('hidden');
+        document.getElementById('cust-selected').classList.add('flex');
+        document.getElementById('cust-search-block').classList.add('hidden');
+        // the customer's ID on file fills the seller ID, unless one was already typed
+        const t = document.getElementById('seller-id-type'), n = document.getElementById('seller-id-number');
+        if (!t.value && !n.value && c.id_number && ['emirates_id', 'passport'].includes(c.id_type)) { t.value = c.id_type; n.value = c.id_number; onSellerIdTypeChange(); }
+        saveDraftToLocalStorage();
+    }
+    function clearSellerCustomer() {
+        sellerCustomer = null;
+        document.getElementById('cust-selected').classList.add('hidden');
+        document.getElementById('cust-selected').classList.remove('flex');
+        document.getElementById('cust-search-block').classList.remove('hidden');
+        custInput.value = ''; custResults.innerHTML = '';
+        document.getElementById('new-cust-form').classList.add('hidden');
+        saveDraftToLocalStorage();
+    }
+    async function saveNewSellerCustomer() {
+        const name = document.getElementById('new-cust-name').value.trim();
+        const phone = document.getElementById('new-cust-phone').value.trim();
+        if (!name) { alert('اكتب اسم الزبون'); return; }
+        if (phone && !/^[+\d\s-]{6,20}$/.test(phone)) { alert('رقم الهاتف غير صحيح'); return; }
+        const btn = document.getElementById('new-cust-save'); btn.disabled = true;
+        const { data, error } = await goldmindClient.from('customers')
+            .insert({ store_id: GOLDMIND_STORE_ID, name, phone: phone || null }).select('id, name, phone').single();
+        btn.disabled = false;
+        if (error) { alert('تعذّر حفظ الزبون: ' + error.message); return; }
+        document.getElementById('new-cust-name').value = ''; document.getElementById('new-cust-phone').value = '';
+        pickSellerCustomer(data);
     }
 
     // ---------- Attachment ----------
@@ -1364,6 +1467,15 @@
             showMessage('الرجاء اختيار تاجر أولاً.', true);
             return;
         }
+        if (purchaseType === 'buyRetail' && !sellerCustomer && custInput.value.trim()) {
+            showMessage('اختر الزبون من القائمة، أو أضفه كزبون جديد.', true);
+            return;
+        }
+        if (purchaseType === 'buyRetail' && selectedPaymentMethod === 'deposit' && !sellerCustomer) {
+            showMessage('اختر الزبون حتى يُسجَّل المبلغ عربوناً على حسابه.', true);
+            custInput.focus();
+            return;
+        }
         if (cart.length === 0) {
             showMessage('الرجاء إضافة قطعة واحدة على الأقل.', true);
             return;
@@ -1380,7 +1492,7 @@
             if (Math.abs(splitRemaining()) >= 0.05) { showMessage('مجموع المبالغ بالعملات لا يساوي إجمالي الفاتورة — المتبقي ' + gmMoney(splitRemaining()) + ' ' + PCUR.base + '.', true); return; }
         }
         const confirmTotal = cart.reduce((sum, item) => sum + item.price, 0);
-        if (!confirm('هل أنت متأكد من ترحيل فاتورة الشراء هذه بقيمة ' + confirmTotal.toFixed(2) + ' ' + gmPCurSym() + (gmPCurOn() ? ' (= ' + (confirmTotal / PCUR.rate).toFixed(2) + ' ' + PCUR.base + ')' : '') + '؟\nبعد الترحيل تحصل الفاتورة على رقم رسمي ثابت ولن تتمكن من تعديلها — لكن يمكنك إلغاؤها لاحقاً عند الحاجة.')) {
+        if (!confirm('هل أنت متأكد من ترحيل فاتورة الشراء هذه بقيمة ' + confirmTotal.toFixed(2) + ' ' + gmPCurSym() + (gmPCurOn() ? ' (= ' + (confirmTotal / PCUR.rate).toFixed(2) + ' ' + PCUR.base + ')' : '') + (selectedPaymentMethod === 'deposit' ? ' — عربوناً لحساب ' + sellerCustomer.name : '') + '؟\nبعد الترحيل تحصل الفاتورة على رقم رسمي ثابت ولن تتمكن من تعديلها — لكن يمكنك إلغاؤها لاحقاً عند الحاجة.')) {
             return;
         }
 
@@ -1429,9 +1541,10 @@
             client_ref: purchaseRef,
             type: purchaseType,
             trader_id: purchaseType === 'buyTrader' ? selectedTrader.id : null,
-            payment_method: selectedPaymentMethod === 'cash' ? 'cash' : 'credit',
+            payment_method: selectedPaymentMethod,
+            customer_id: purchaseType === 'buyRetail' && sellerCustomer ? sellerCustomer.id : null,
             daily: document.getElementById('pur-daily').checked,
-            counterparty_name: purchaseType === 'buyRetail' ? (document.getElementById('retail-name').value.trim() || null) : null,
+            counterparty_name: purchaseType === 'buyRetail' && sellerCustomer ? sellerCustomer.name : null,
             seller_id_type: purchaseType === 'buyRetail' ? (document.getElementById('seller-id-type').value || null) : null,
             seller_id_number: purchaseType === 'buyRetail' ? (document.getElementById('seller-id-number').value.trim() || null) : null,
             attachment_url: attachmentUrl,
@@ -1484,8 +1597,10 @@
         }
         const codes = (posted && posted.barcodes) || [];
         if (codes.length) alert('تم حفظ فاتورة الشراء ' + invoiceRow.invoice_number + '\nأرقام الباركود للقطع الجديدة: ' + codes.join('، ') + '\nاطبع ملصقاتها من صفحة كل قطعة في المخزن.');
-        showMessage('تم حفظ فاتورة الشراء وتحديث المخزون بنجاح!', false);
-        setTimeout(() => { window.location.href = 'inventory-list-ar.html'; }, codes.length ? 0 : 900);
+        // deposit: say where the money went before leaving the page
+        const depNote = posted.deposit_number ? ' سُجِّل المبلغ عربوناً ' + posted.deposit_number + ' لحساب ' + sellerCustomer.name + '.' : '';
+        showMessage('تم حفظ فاتورة الشراء وتحديث المخزون بنجاح!' + depNote, false);
+        setTimeout(() => { window.location.href = 'inventory-list-ar.html'; }, depNote ? 3000 : codes.length ? 0 : 900);
     });
 
     // ---------- Keyboard shortcuts (desktop) ----------

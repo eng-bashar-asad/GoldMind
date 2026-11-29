@@ -18,7 +18,6 @@ test('cash purchase split between USD and SYP', async ({ page }) => {
   page.on('dialog', d => d.accept());
   await page.goto('/create-invoice-v2-ar.html');
   await page.click('#tabRetail');
-  await page.fill('#retail-name', 'زبون');
   await page.selectOption('#manual-karat', '21');
   await page.fill('#manual-weight', '12.24');
   await page.fill('#manual-price', '1205');
