@@ -141,10 +141,13 @@ async function glLoad() {
   st.classList.add('hidden');
   list.innerHTML = GL.rows.map(r => {
     const g = Number(r.grams), isLoss = Number(r.value) > 0;
-    const what = r.kind === 'sale'
+    const what = r.kind === 'scrap_sale'
+      ? 'بيع كسر: ' + gmEscapeHtml(r.notes || '') + ' · قُبض <span class="gl-num">' + m2(r.received_amount) + '</span>'
+      : r.kind === 'sale'
       ? 'بيع قطعة <span class="gl-num">' + gmEscapeHtml((r.piece && r.piece.barcode) || '') + '</span>' + (r.invoice ? ' · فاتورة <a class="underline" href="invoice-print-ar.html?id=' + r.invoice_id + '"><span class="gl-num">' + gmEscapeHtml(r.invoice.invoice_number) + '</span></a>' : '')
       : 'وسيط تعديل: ' + gmEscapeHtml((r.party && r.party.name) || '') + ' · شهر <span class="gl-num">' + gmEscapeHtml(String(r.month || '').slice(0, 7)) + '</span>';
-    const detail = (isLoss ? 'خياس ' : 'زيادة ') + '<span class="gl-num">' + w3(Math.abs(g)) + ' غ</span> عيار ' + r.karat
+    const detail = (r.kind === 'scrap_sale' ? (isLoss ? 'خسارة بيع ' : 'ربح بيع ') : isLoss ? 'خياس ' : 'زيادة ') + '<span class="gl-num">' + w3(Math.abs(g)) + ' غ</span> عيار ' + r.karat
+      + (r.kind === 'scrap_sale' ? ' · قيمته بسعر البرنامج <span class="gl-num">' + m2(Number(r.received_amount) + Number(r.value)) + '</span>' : '')
       + (Number(r.making_amount) ? ' · مصنعية <span class="gl-num">' + m2(r.making_amount) + '</span>' : '')
       + ' · ' + gmEscapeHtml(gmFormatDateTime(r.happened_at)) + (r.notes ? ' · ' + gmEscapeHtml(r.notes) : '');
     return '<div class="gl-row"><div><div class="font-bold text-[13.5px]">' + what + '</div><div class="text-[11.5px] text-on-surface-variant mt-0.5">' + detail + '</div>'
@@ -167,7 +170,7 @@ async function glEdit(id) {
 }
 async function glCancel(id) {
   const r = GL.rows.find(x => x.id === id); if (!r) return;
-  if (!confirm(r.kind === 'sale' ? 'إلغاء هذه الحركة؟ يرجع الربح كما لو لم تُسجَّل.' : 'إلغاء تسوية الوسيط؟ يُحذف سند التسوية ويرجع رصيده كما كان.')) return;
+  if (!confirm(r.kind === 'sale' ? 'إلغاء هذه الحركة؟ يرجع الربح كما لو لم تُسجَّل.' : r.kind === 'scrap_sale' ? 'إلغاء بيع الكسر؟ يرجع الكسر لرصيد الوسيط ويُسجَّل خروج المبلغ من الصندوق اليومي.' : 'إلغاء تسوية الوسيط؟ يُحذف سند التسوية ويرجع رصيده كما كان.')) return;
   const { error } = await goldmindClient.rpc('cancel_gold_loss', { p_id: id });
   if (error) { alert('تعذّر الإلغاء: ' + error.message); return; }
   glDue(); glLoad();
