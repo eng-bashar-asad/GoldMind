@@ -150,3 +150,21 @@ test('editing a purchase line weight moves its scrap batch (and box) with it', a
   await expect(page.locator('body')).toContainText('فلا يمكن أن يصبح وزنه 10');
   expect(calls.some(c => c.method === 'PATCH' && (c.name === 'invoices' || c.name === 'gold_stock_lots'))).toBe(false);
 });
+
+// بشار 2026-11-30: the edit page has one weight field — typing in it changes the gross AND the accounting weight
+test('the single weight field on the edit page sets both weights', async ({ page }) => {
+  const calls = await install(page, { db: base({
+    invoices: [{ id: 'p10', store_id: STORE, invoice_number: 'PINV-10', type: 'buyTrader', status: 'paid', payment_method: 'cash', total_amount: 900, amount_paid: 900, created_at: '2026-11-21T18:36:00Z' }],
+    invoice_items: [{ id: 'it10', invoice_id: 'p10', karat: 21, weight_grams: 4, accounting_weight_grams: 3.8, line_total: 900, description: 'خاتم', piece_id: 'pc10' }],
+    pieces: [{ id: 'pc10', store_id: STORE, barcode: '0010', weight_grams: 4, accounting_weight_grams: 3.8, karat: 21, status: 'available' }],
+    customers: [] }) });
+  const body = c => (typeof c.body === 'string' ? JSON.parse(c.body || '{}') : c.body || {});
+  await page.goto('/invoice-edit-ar.html?id=p10');
+  await page.waitForFunction(() => items.length === 1);
+  await page.fill('#items-editor input[type=number] >> nth=0', '4.5');
+  page.on('dialog', d => d.accept());
+  await page.click('#save-btn');
+  await expect.poll(() => calls.filter(c => c.method === 'PATCH' && c.name === 'invoice_items').map(body)[0], { timeout: 8000 })
+    .toMatchObject({ weight_grams: 4.5, accounting_weight_grams: 4.5 });
+  await expect.poll(() => calls.filter(c => c.method === 'PATCH' && c.name === 'pieces').map(body)[0]).toEqual({ weight_grams: 4.5, accounting_weight_grams: 4.5 });
+});

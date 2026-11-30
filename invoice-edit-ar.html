@@ -196,7 +196,7 @@ function renderItems() {
       <div class="grid grid-cols-3 gap-2">
         <div>
           <label class="text-[10px] text-outline">الوزن (غ)</label>
-          <input type="number" step="0.01" class="w-full h-10 border border-outline-variant rounded-lg px-2 text-[13px] font-data-mono" value="${it.weight_grams}" oninput="items[${idx}].weight_grams = parseFloat(this.value)||0; updateTotal();"/>
+          <input type="number" step="0.01" class="w-full h-10 border border-outline-variant rounded-lg px-2 text-[13px] font-data-mono" value="${it.weight_grams}" oninput="items[${idx}].weight_grams = items[${idx}].accounting_weight_grams = parseFloat(this.value)||0; updateTotal();"/>
         </div>
         <div>
           <label class="text-[10px] text-outline">العيار</label>
@@ -536,6 +536,7 @@ async function load() {
 
   const { data: itemRows } = await goldmindClient.from('invoice_items').select('*').eq('invoice_id', invoiceId);
   items = itemRows || [];
+  items.forEach(it => { it._origWeight = it.weight_grams; }); // a purchased piece's stock weight follows only a real change
 
   document.getElementById('lockedNumber').textContent = invoice.invoice_number;
   document.getElementById('lockedDate').textContent = gmFormatDateTime(invoice.created_at);

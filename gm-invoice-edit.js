@@ -184,6 +184,14 @@ async function gmSaveInvoiceEdit(s) {
     }).eq('id', it.id);
   }
 
+  // a piece bought on this invoice and still in stock: its weight follows the edited line (gross and accounting)
+  if (isTrader) {
+    for (const it of items.filter(i => !i._new && i.piece_id && i._origWeight != null && Math.abs(Number(i.weight_grams) - Number(i._origWeight)) > 0.0005)) {
+      const w = Number(it.weight_grams);
+      if (!(w > 0)) continue;
+      await goldmindClient.from('pieces').update({ weight_grams: w, accounting_weight_grams: w }).eq('id', it.piece_id).eq('status', 'available');
+    }
+  }
   for (const fx of lotFixes) {
     const { error: lotUpdErr } = await goldmindClient.from('gold_stock_lots').update(fx.patch).eq('id', fx.id);
     if (lotUpdErr) return { error: 'حُفظت الفاتورة لكن تعذّر تحديث صندوق الكسر: ' + lotUpdErr.message };
