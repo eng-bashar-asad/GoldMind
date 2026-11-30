@@ -171,7 +171,7 @@ function gmSetPaper(v) {
 </div>
 <div class="overflow-x-auto">
 <table class="w-full text-right text-[12px]">
-<thead class="text-emerald-800"><tr>
+<thead class="text-emerald-800" id="profit-thead"><tr>
 <th class="px-2 py-1">القطعة</th><th class="px-2 py-1">البيع</th><th class="px-2 py-1">تكلفة الذهب</th><th class="px-2 py-1">المصنعية والماس</th><th class="px-2 py-1">الربح</th>
 </tr></thead>
 <tbody id="profit-tbody"></tbody>
@@ -967,6 +967,36 @@ function gmSetPaper(v) {
                         <td class="px-2 py-1 font-data-mono font-bold ${r.profit >= 0 ? 'text-emerald-700' : 'text-red-600'}">${r.profit.toFixed(2)}</td>
                     </tr>`).join('');
                 document.getElementById('profit-total').textContent = totalProfit.toFixed(2);
+            }
+        }
+
+        // ---- scrap bought from customers (بشار 2026-11-30): the same profit as the reports —
+        // weight × the shop's gold price saved on the line at purchase − what was paid. Screen only. ----
+        if (invoice.type === 'buyRetail' && invoice.status !== 'cancelled') {
+            const { data: pr } = await goldmindClient.from('staff').select('role, permissions').eq('id', GOLDMIND_STAFF_ID).maybeSingle();
+            if (pr && (pr.role === 'owner' || (pr.permissions && pr.permissions.view_profit_report))) {
+                const profitBtn = document.getElementById('show-profit-btn');
+                profitBtn.classList.remove('hidden'); profitBtn.classList.add('flex');
+                document.querySelector('#profit-panel h3').textContent = 'ربح شراء الكسر — ' + gmFormatDateTime(invoice.created_at) + ' (خاص)';
+                document.getElementById('profit-thead').innerHTML = '<tr><th class="px-2 py-1">الصنف</th><th class="px-2 py-1">الوزن</th><th class="px-2 py-1">سعر الغرام يوم الشراء</th><th class="px-2 py-1">قيمته</th><th class="px-2 py-1">المدفوع</th><th class="px-2 py-1">الربح</th></tr>';
+                let total = 0, unpriced = 0;
+                const f2 = v => Number(v || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+                document.getElementById('profit-tbody').innerHTML = (items || []).map(it => {
+                    const w = Number(it.weight_grams) || 0, paid = Number(it.line_total) || 0;
+                    const priced = it.gold_price_per_gram != null && it.gold_stock_lot_id;
+                    const val = priced ? w * Number(it.gold_price_per_gram) : null, p = priced ? val - paid : null;
+                    if (priced) total += p; else unpriced++;
+                    return `<tr>
+                        <td class="px-2 py-1">${gmEscapeHtml(it.description || ('كسر ' + (it.karat || '')))} · ${it.karat || '—'}K</td>
+                        <td class="px-2 py-1 font-data-mono" dir="ltr">${w.toFixed(3)}</td>
+                        <td class="px-2 py-1 font-data-mono" dir="ltr">${priced ? f2(it.gold_price_per_gram) : '—'}</td>
+                        <td class="px-2 py-1 font-data-mono" dir="ltr">${priced ? f2(val) : '—'}</td>
+                        <td class="px-2 py-1 font-data-mono" dir="ltr">${f2(paid)}</td>
+                        <td class="px-2 py-1 font-data-mono font-bold ${p == null ? '' : p >= 0 ? 'text-emerald-700' : 'text-red-600'}" dir="ltr">${p == null ? '—' : f2(p)}</td>
+                    </tr>`;
+                }).join('') + (unpriced ? `<tr><td colspan="6" class="px-2 py-1 text-[11px] text-red-600">${unpriced} سطر بدون سعر محفوظ يوم الشراء — لا يُحسب ربحه.</td></tr>` : '');
+                document.querySelector('#profit-panel .border-t span').textContent = 'إجمالي ربح شراء الكسر';
+                document.getElementById('profit-total').textContent = f2(total);
             }
         }
 
