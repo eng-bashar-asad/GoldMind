@@ -40,3 +40,27 @@ test('statement: a row from a deleted trader voucher is not clickable', async ({
   await expect(row).toContainText('سند تاجر محذوف');
   expect(await row.evaluate(el => el.tagName)).not.toBe('BUTTON');
 });
+
+// بشار 2026-11-30: «تسوية وزن الصندوق» — set the box to the weight on the scale (owner / adjust_scrap_box only)
+test('adjust the box to the weighed weight; hidden without the permission', async ({ page }) => {
+  const calls = await install(page, { db: base, rpc: { scrap_box_statement: () => ({ body: ROWS }), adjust_scrap_box: () => ({ body: { before: 20, after: 18.5, diff: -1.5 } }) } });
+  page.on('dialog', d => d.accept());
+  await page.goto('/scrap-box-ar.html?box=' + encodeURIComponent('كسر 21'));
+  await expect(page.locator('#sb-list .sb-row')).toHaveCount(2);
+  await page.click('#sb-adjust-btn');
+  await expect(page.locator('#sb-sh-sub')).toContainText('20.00');
+  await page.fill('#sb-aw', '18.5');
+  await expect(page.locator('#sb-adiff')).toHaveText('نقص 1.50 غ');
+  await page.fill('#sb-anote', 'وزن آخر الشهر');
+  await page.click('#sb-asave');
+  await expect.poll(() => calls.find(c => c.name === 'adjust_scrap_box')).toBeTruthy();
+  expect(JSON.parse(calls.find(c => c.name === 'adjust_scrap_box').body)).toEqual({ p_store: STORE, p_box: 'كسر 21', p_weight: 18.5, p_note: 'وزن آخر الشهر' });
+});
+
+test('an employee without «adjust_scrap_box» has no adjust button', async ({ page }) => {
+  const db = { ...base, staff: [{ id: STAFF, user_id: USER, store_id: STORE, role: 'employee', permissions: { add_piece: true }, full_name: 'موظف' }] };
+  await install(page, { db, rpc: { scrap_box_statement: () => ({ body: ROWS }) } });
+  await page.goto('/scrap-box-ar.html?box=' + encodeURIComponent('كسر 21'));
+  await expect(page.locator('#sb-list .sb-row')).toHaveCount(2);
+  await expect(page.locator('#sb-adjust-btn')).toHaveClass(/\bhidden\b/);
+});

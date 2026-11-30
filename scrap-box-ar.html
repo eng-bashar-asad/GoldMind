@@ -69,6 +69,8 @@
 
 <p id="sb-period" class="text-[13px] font-semibold text-on-surface-variant"></p>
 <div id="sb-tiles" class="grid grid-cols-2 md:grid-cols-4 gap-3"></div>
+<!-- the box weighed on the scale differs from the program (بشار 2026-11-30): owner / «adjust_scrap_box» only -->
+<button id="sb-adjust-btn" type="button" onclick="sbAdjustOpen()" class="no-print hidden h-11 px-4 items-center gap-1 rounded-lg border border-primary text-primary text-[13px] font-semibold"><span class="material-symbols-outlined" aria-hidden="true">scale</span> تسوية وزن الصندوق</button>
 <div id="sb-state" class="text-center text-on-surface-variant text-sm py-10">جارِ التحميل...</div>
 <section id="sb-list" class="hidden bg-surface-container-lowest border border-outline-variant rounded-xl overflow-hidden"></section>
 <p class="no-print text-[11.5px] text-on-surface-variant">اضغط على أي حركة لفتحها. حركات التجار (تسكير ذهب، إخراج كسر، استلام) يُعدَّل وزنها من هنا مباشرة؛ الفواتير والقطع تُفتح في شاشتها.</p>
@@ -93,7 +95,7 @@
 // edited voucher shows its new weight in place. Trader vouchers are edited here (edit_scrap_movement).
 const w3 = n => (Math.round(Number(n || 0) * 1000) / 1000).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 3 });
 const dayKey = d => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dubai' }).format(new Date(d));
-let SB = { rows: [], canEdit: false, open: null };
+let SB = { rows: [], canEdit: false, canAdjust: false, open: null };
 
 async function init() {
   const session = await requireGoldMindSession('login-entry-ar.html');
@@ -102,6 +104,8 @@ async function init() {
   const perms = (me && me.permissions) || {}, owner = me && me.role === 'owner';
   if (!(owner || perms.add_piece || perms.view_reports || perms.edit_traders)) { alert('ليس لديك صلاحية الدخول لهذه الشاشة.'); location.href = 'index-ar.html'; return; }
   SB.canEdit = !!(owner || perms.edit_traders);
+  SB.canAdjust = !!(owner || perms.adjust_scrap_box);
+  if (SB.canAdjust) { const b = document.getElementById('sb-adjust-btn'); b.classList.remove('hidden'); b.classList.add('inline-flex'); }
   const { data: lots } = await goldmindClient.from('gold_stock_lots').select('box_name').eq('store_id', GOLDMIND_STORE_ID).like('box_name', 'كسر %');
   const boxes = [...new Set((lots || []).map(l => (l.box_name || '').trim()).filter(b => /^كسر \d+$/.test(b)))]
     .sort((a, b) => Number(a.split(' ')[1]) - Number(b.split(' ')[1]));
@@ -194,6 +198,50 @@ async function sbSave() {
   const btn = document.getElementById('sb-save'); btn.disabled = true; btn.textContent = 'جارِ الحفظ...';
   const { error } = await goldmindClient.rpc('edit_scrap_movement', { p_movement: r.ref_id, p_weight: w, p_notes: null });
   btn.disabled = false; btn.textContent = 'حفظ التعديل';
+  if (error) { err.textContent = 'تعذّر الحفظ: ' + error.message; err.classList.remove('hidden'); return; }
+  sbClose();
+  sbLoad();
+}
+
+// «تسوية وزن الصندوق»: the box's weight on the scale. Only scrap batches change (adjust_scrap_box) —
+// no trader, invoice, purchase, daily-box or cash rows; the statement gets one line with a note.
+function sbBalance() { return SB.rows.length ? SB.rows[SB.rows.length - 1].bal : 0; }
+function sbAdjustOpen() {
+  if (!SB.canAdjust) return;
+  const box = document.getElementById('sb-box').value, cur = sbBalance();
+  SB.open = null;
+  document.getElementById('sb-sh-title').textContent = 'تسوية وزن الصندوق — ' + box;
+  document.getElementById('sb-sh-sub').textContent = 'الرصيد في البرنامج: ' + w3(cur) + ' غ';
+  document.getElementById('sb-sh-err').classList.add('hidden');
+  document.getElementById('sb-sh-body').innerHTML = `
+    <label class="block"><span class="block text-[12px] font-semibold text-on-surface-variant mb-1" for="sb-aw">الوزن الفعلي على الميزان (غ)</span>
+      <input id="sb-aw" type="number" inputmode="decimal" step="0.001" min="0" dir="ltr" class="w-full h-12 border border-outline-variant rounded-lg px-3 text-[16px] sb-num bg-transparent" oninput="sbAdjustDiff()"/></label>
+    <p id="sb-adiff" class="text-[13px] font-semibold"></p>
+    <label class="block"><span class="block text-[12px] font-semibold text-on-surface-variant mb-1" for="sb-anote">ملاحظة (اختياري)</span>
+      <input id="sb-anote" type="text" maxlength="200" class="w-full h-11 border border-outline-variant rounded-lg px-3 text-[13px] bg-transparent"/></label>
+    <p class="text-[11.5px] text-on-surface-variant">يتغيّر وزن الصندوق فقط: النقص يُخصم من أقدم دفعات الكسر والزيادة تُضاف لأحدثها. لا تتأثر حسابات التجار ولا الفواتير والأرباح ولا المشتريات ولا الدرج والصندوق اليومي والكاش. يظهر سطر «تسوية» في الكشف.</p>
+    <button id="sb-asave" onclick="sbAdjustSave()" class="w-full h-12 bg-primary text-on-primary rounded-lg text-[14px] font-bold">حفظ التسوية</button>`;
+  const s = document.getElementById('sb-sheet'); s.classList.remove('hidden'); s.classList.add('flex');
+  document.getElementById('sb-aw').focus();
+}
+function sbAdjustDiff() {
+  const v = document.getElementById('sb-aw').value, el = document.getElementById('sb-adiff');
+  if (v === '') { el.textContent = ''; return; }
+  const d = Math.round((Number(v) - sbBalance()) * 1000) / 1000;
+  el.className = 'text-[13px] font-semibold ' + (d > 0 ? 'sb-in' : d < 0 ? 'sb-out' : '');
+  el.textContent = Math.abs(d) < 0.0005 ? 'لا يوجد فرق' : (d > 0 ? 'زيادة ' : 'نقص ') + w3(Math.abs(d)) + ' غ';
+}
+async function sbAdjustSave() {
+  const err = document.getElementById('sb-sh-err'); err.classList.add('hidden');
+  const raw = document.getElementById('sb-aw').value, w = Number(raw);
+  if (raw === '' || !(w >= 0) || w > 1000000) { err.textContent = 'أدخل الوزن الفعلي بالغرام.'; err.classList.remove('hidden'); return; }
+  const d = Math.round((w - sbBalance()) * 1000) / 1000;
+  if (Math.abs(d) < 0.0005) { sbClose(); return; }
+  const box = document.getElementById('sb-box').value;
+  if (!confirm('سيصبح ' + box + ' ' + w3(w) + ' غ (' + (d > 0 ? 'زيادة ' : 'نقص ') + w3(Math.abs(d)) + ' غ). متابعة؟')) return;
+  const btn = document.getElementById('sb-asave'); btn.disabled = true; btn.textContent = 'جارِ الحفظ...';
+  const { error } = await goldmindClient.rpc('adjust_scrap_box', { p_store: GOLDMIND_STORE_ID, p_box: box, p_weight: w, p_note: document.getElementById('sb-anote').value.trim() || null });
+  btn.disabled = false; btn.textContent = 'حفظ التسوية';
   if (error) { err.textContent = 'تعذّر الحفظ: ' + error.message; err.classList.remove('hidden'); return; }
   sbClose();
   sbLoad();
