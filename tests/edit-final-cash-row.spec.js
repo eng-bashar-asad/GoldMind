@@ -111,3 +111,42 @@ test('editing a retail purchase: a new line becomes a scrap lot, not a piece', a
   await expect.poll(() => calls.some(c => c.method === 'POST' && c.name === 'gold_stock_lots' && body(c).box_name === 'كسر 18'), { timeout: 8000 }).toBe(true);
   expect(calls.some(c => c.method === 'POST' && c.name === 'pieces')).toBe(false);
 });
+
+// بشار 2026-11-30: PINV-2026-000048 edited 72 → 75 g, but the «كسر 18» box stayed at 72.
+// The scrap batch follows the line's weight (measured against the batch, so a re-save heals it)
+// and its karat; it can't drop below what already left the box.
+test('editing a purchase line weight moves its scrap batch (and box) with it', async ({ page }) => {
+  const mk = (rem) => base({
+    invoices: [{ id: 'p9', store_id: STORE, invoice_number: 'PINV-9', type: 'buyRetail', status: 'paid', payment_method: 'cash', total_amount: 5100, amount_paid: 5100, created_at: '2026-11-21T18:36:00Z' }],
+    invoice_items: [{ id: 'it9', invoice_id: 'p9', karat: 18, weight_grams: 75, accounting_weight_grams: 72, line_total: 5100, description: 'كسر', gold_stock_lot_id: 'lot9' }],
+    gold_stock_lots: [{ id: 'lot9', store_id: STORE, karat: 18, weight_grams_total: 72, weight_grams_remaining: rem, box_name: 'كسر 18', source_invoice_id: 'p9' }],
+    customers: [], pieces: [] });
+  const body = c => (typeof c.body === 'string' ? JSON.parse(c.body || '{}') : c.body || {});
+  // re-saving the already-edited invoice: the batch goes 72 → 75, the accounting weight follows
+  let calls = await install(page, { db: mk(72) });
+  await page.goto('/invoice-edit-ar.html?id=p9');
+  await page.waitForFunction(() => items.length === 1);
+  page.on('dialog', d => d.accept());
+  await page.click('#save-btn');
+  await expect.poll(() => calls.filter(c => c.method === 'PATCH' && c.name === 'gold_stock_lots').map(body)[0], { timeout: 8000 })
+    .toEqual({ weight_grams_total: 75, weight_grams_remaining: 75 });
+  await expect.poll(() => calls.filter(c => c.method === 'PATCH' && c.name === 'invoice_items').map(body)[0]).toMatchObject({ weight_grams: 75, accounting_weight_grams: 75 });
+
+  // karat 18 → 21 moves the batch to «كسر 21»
+  calls = await install(page, { db: mk(72) });
+  await page.goto('/invoice-edit-ar.html?id=p9');
+  await page.waitForFunction(() => items.length === 1);
+  await page.evaluate(() => { items[0].karat = 21; items[0].weight_grams = 72; });
+  await page.click('#save-btn');
+  await expect.poll(() => calls.filter(c => c.method === 'PATCH' && c.name === 'gold_stock_lots').map(body)[0], { timeout: 8000 })
+    .toEqual({ karat: 21, box_name: 'كسر 21' });
+
+  // 60 g of the 72 already left the box: the line can't go down to 10 g
+  calls = await install(page, { db: mk(12) });
+  await page.goto('/invoice-edit-ar.html?id=p9');
+  await page.waitForFunction(() => items.length === 1);
+  await page.evaluate(() => { items[0].weight_grams = 10; });
+  await page.click('#save-btn');
+  await expect(page.locator('body')).toContainText('فلا يمكن أن يصبح وزنه 10');
+  expect(calls.some(c => c.method === 'PATCH' && (c.name === 'invoices' || c.name === 'gold_stock_lots'))).toBe(false);
+});

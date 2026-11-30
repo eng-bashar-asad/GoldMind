@@ -96,6 +96,37 @@ async function gmSaveInvoiceEdit(s) {
   }
 
   const isTrader = invoice.type === 'buyTrader' || invoice.type === 'buyRetail';
+  // purchase lines bought as bulk scrap: the batch (and so the «كسر NN» box) follows the line's weight
+  // and karat (بشار 2026-11-30 — PINV-2026-000048 edited 72→75 g, the box stayed at 72). The change is
+  // measured against the batch itself, so re-saving an invoice also heals a batch left behind earlier.
+  // Checked before anything is written: a batch can't drop below what was already taken out of it.
+  const lotFixes = [];
+  if (isTrader) {
+    const lotIds = items.filter(i => !i._new && i.gold_stock_lot_id).map(i => i.gold_stock_lot_id);
+    const { data: lots, error: lotsErr } = lotIds.length
+      ? await goldmindClient.from('gold_stock_lots').select('id, karat, box_name, weight_grams_total, weight_grams_remaining, source_invoice_id').in('id', lotIds)
+      : { data: [] };
+    if (lotsErr) return { error: 'تعذّر قراءة الكسر المرتبط بالفاتورة: ' + lotsErr.message };
+    for (const it of items.filter(i => !i._new && i.gold_stock_lot_id)) {
+      const lot = (lots || []).find(l => l.id === it.gold_stock_lot_id);
+      if (!lot || lot.source_invoice_id !== invoice.id) continue; // only the batch this invoice created
+      const w = Number(it.weight_grams), k = Number(it.karat);
+      if (!(w > 0)) return { error: 'وزن غير صحيح في أحد سطور الفاتورة.' };
+      const delta = Math.round((w - Number(lot.weight_grams_total)) * 1000) / 1000;
+      const remaining = Math.round((Number(lot.weight_grams_remaining) + delta) * 1000) / 1000;
+      if (remaining < -0.0005) {
+        return { error: 'خرج من كسر هذا السطر ' + gmFormatNumber(Number(lot.weight_grams_total) - Number(lot.weight_grams_remaining)) + ' غ، فلا يمكن أن يصبح وزنه ' + gmFormatNumber(w) + ' غ.' };
+      }
+      const patch = {};
+      if (Math.abs(delta) > 0.0005) { patch.weight_grams_total = w; patch.weight_grams_remaining = Math.max(0, remaining); }
+      if (k && k !== Number(lot.karat)) {
+        patch.karat = k;
+        if (lot.box_name === 'كسر ' + lot.karat) patch.box_name = 'كسر ' + k; // a scrap box moves with its karat
+      }
+      it.accounting_weight_grams = w; // scrap is bought by its weight: no separate accounting weight
+      if (Object.keys(patch).length) lotFixes.push({ id: lot.id, patch });
+    }
+  }
   const updatePayload = {
     payment_method: newPaymentMethod,
     total_amount: newTotal,
@@ -151,6 +182,11 @@ async function gmSaveInvoiceEdit(s) {
     await goldmindClient.from('invoice_items').update({
       description: it.description, weight_grams: it.weight_grams, accounting_weight_grams: it.accounting_weight_grams ?? null, karat: it.karat, line_total: it.line_total
     }).eq('id', it.id);
+  }
+
+  for (const fx of lotFixes) {
+    const { error: lotUpdErr } = await goldmindClient.from('gold_stock_lots').update(fx.patch).eq('id', fx.id);
+    if (lotUpdErr) return { error: 'حُفظت الفاتورة لكن تعذّر تحديث صندوق الكسر: ' + lotUpdErr.message };
   }
 
   // brand-new lines (a purchase gets a new piece in stock; a sale line reuses a
