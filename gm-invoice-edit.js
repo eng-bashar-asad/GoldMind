@@ -179,9 +179,12 @@ async function gmSaveInvoiceEdit(s) {
 
   // fields on lines that already existed
   for (const it of items.filter(i => !i._new)) {
-    await goldmindClient.from('invoice_items').update({
-      description: it.description, weight_grams: it.weight_grams, accounting_weight_grams: it.accounting_weight_grams ?? null, karat: it.karat, line_total: it.line_total
-    }).eq('id', it.id);
+    const patch = { description: it.description, weight_grams: it.weight_grams, accounting_weight_grams: it.accounting_weight_grams ?? null, karat: it.karat, line_total: it.line_total };
+    // karat changed: the purchase-day price follows the karat (gold price is proportional to karat),
+    // never today's price (بشار 2026-11-30)
+    const k0 = Number(it._origKarat), k1 = Number(it.karat);
+    if (it.gold_price_per_gram != null && k0 > 0 && k1 > 0 && k0 !== k1) patch.gold_price_per_gram = Math.round(Number(it.gold_price_per_gram) * k1 / k0 * 100) / 100;
+    await goldmindClient.from('invoice_items').update(patch).eq('id', it.id);
   }
 
   // a piece bought on this invoice and still in stock: its weight follows the edited line (gross and accounting)
