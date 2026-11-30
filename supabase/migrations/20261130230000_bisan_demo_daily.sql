@@ -29,7 +29,7 @@ declare
   day date := (now() at time zone 'Asia/Dubai')::date - 1;      -- the day that just ended
   minute int := 600;                                            -- 10:00, moves forward with each event
   p24 numeric; p record; cu record; pr numeric; meth text; body jsonb; tr uuid; items jsonb := '[]'::jsonb;
-  n_sales int := 3 + floor(random() * 4)::int; sold int := 0; restocked int := 0; k int; w numeric; i int;
+  n_sales int := 3 + floor(random()::numeric * 4)::int; sold int := 0; restocked int := 0; k int; w numeric; i int;
   types text[] := array['خاتم','حلق','سلسال','إسوارة','محبس','عقد'];
   boxes text[] := array['الخواتم','الحلق','السلاسل','الأساور','الخواتم','السلاسل'];
   wmin numeric[] := array[2.5, 2.2, 4, 6, 3.5, 14]; wmax numeric[] := array[6.5, 6, 11, 16, 7, 32];
@@ -47,7 +47,7 @@ begin
 
   -- 1) gold price: −0.6% … +0.8% on 24k, the other karats follow
   select price_per_gram into p24 from gold_prices where store_id = S and karat = 24;
-  p24 := round(coalesce(p24, 470) * (1 + (random() * 1.4 - 0.6) / 100), 2);
+  p24 := round(coalesce(p24, 470) * (1 + (random()::numeric * 1.4 - 0.6) / 100), 2);
   insert into gold_prices (store_id, karat, price_per_gram, mode)
     select S, kk, round(p24 * kk / 24, 2), 'manual' from unnest(array[24, 22, 21, 18]) kk
     on conflict (store_id, karat) do update set price_per_gram = excluded.price_per_gram, updated_at = now();
@@ -55,14 +55,14 @@ begin
 
   -- 2) new delivery when the showcase runs low
   if (select count(*) from pieces where store_id = S and status = 'available') < 25 then
-    select id into tr from traders where store_id = S order by random() limit 1;
+    select id into tr from traders where store_id = S order by random()::numeric limit 1;
     for i in 1..10 loop
-      t := 1 + floor(random() * array_length(types, 1))::int;
-      k := case when random() < 0.55 then 21 else 18 end;
-      w := round((wmin[t] + random() * (wmax[t] - wmin[t]))::numeric, 2);
-      descr := types[t] || ' ' || styles[1 + floor(random() * array_length(styles, 1))::int] || ' ' || k || 'K · ' || to_char(day, 'MMDD') || i;
+      t := 1 + floor(random()::numeric * array_length(types, 1))::int;
+      k := case when random()::numeric < 0.55 then 21 else 18 end;
+      w := round((wmin[t] + random()::numeric * (wmax[t] - wmin[t]))::numeric, 2);
+      descr := types[t] || ' ' || styles[1 + floor(random()::numeric * array_length(styles, 1))::int] || ' ' || k || 'K · ' || to_char(day, 'MMDD') || i;
       items := items || jsonb_build_object('kind', 'piece', 'karat', k, 'weight', w, 'acc_weight', w,
-        'fab_per_gram', 8 + floor(random() * 11)::int, 'description_ar', descr, 'box_name', boxes[t]);
+        'fab_per_gram', 8 + floor(random()::numeric * 11)::int, 'description_ar', descr, 'box_name', boxes[t]);
     end loop;
     perform trader_receive_stock(tr, items, 0, 'D-' || to_char(day, 'MMDD'), 'استلام تشكيلة جديدة');
     update pieces pc set photo_url = 'https://images.unsplash.com/photo-' || photos[1 + (array_position(types, split_part(pc.description_ar, ' ', 1)) - 1) % array_length(photos, 1)] || '?w=800&q=80&fm=jpg',
@@ -74,37 +74,37 @@ begin
 
   -- 3) sales through the real sale function
   for p in select id, barcode, karat, weight_grams, description_ar from pieces
-            where store_id = S and status = 'available' order by random() limit n_sales loop
-    select id, name into cu from customers where store_id = S order by random() limit 1;
+            where store_id = S and status = 'available' order by random()::numeric limit n_sales loop
+    select id, name into cu from customers where store_id = S order by random()::numeric limit 1;
     pr := round(p.weight_grams * ((select price_per_gram from gold_prices where store_id = S and karat = p.karat) + case when p.karat = 18 then 42 else 34 end));
-    meth := (array['cash', 'cash', 'bank', 'mixed'])[1 + floor(random() * 4)::int];
+    meth := (array['cash', 'cash', 'bank', 'mixed'])[1 + floor(random()::numeric * 4)::int];
     body := jsonb_build_object('store_id', S, 'client_ref', gen_random_uuid(), 'customer_id', cu.id, 'payment_method', meth, 'confirm_low_price', true,
       'items', jsonb_build_array(jsonb_build_object('mode', 'manual', 'piece_id', p.id, 'barcode', p.barcode, 'karat', p.karat, 'weight', p.weight_grams, 'price', pr, 'description', p.description_ar)));
     if meth = 'mixed' then body := body || jsonb_build_object('cash_paid', round(pr * 0.4), 'bank_paid', pr - round(pr * 0.4)); end if;
     perform post_sale_invoice(body);
-    minute := least(minute + 60 + floor(random() * 90)::int, 1290);
+    minute := least(minute + 60 + floor(random()::numeric * 90)::int, 1290);
     perform gm_demo_shift(S, (day + make_interval(mins => minute)) at time zone 'Asia/Dubai');
     sold := sold + 1;
   end loop;
 
   -- 4) scrap bought from a customer (two days out of three)
-  if random() < 0.67 then
-    select id, name into cu from customers where store_id = S order by random() limit 1;
-    k := case when random() < 0.6 then 21 else 18 end; w := round((3 + random() * 17)::numeric, 2);
+  if random()::numeric < 0.67 then
+    select id, name into cu from customers where store_id = S order by random()::numeric limit 1;
+    k := case when random()::numeric < 0.6 then 21 else 18 end; w := round((3 + random()::numeric * 17)::numeric, 2);
     perform post_purchase_invoice(jsonb_build_object('store_id', S, 'client_ref', gen_random_uuid(), 'type', 'buyRetail', 'payment_method', 'cash',
-      'customer_id', cu.id, 'counterparty_name', cu.name, 'seller_id_type', 'emirates_id', 'seller_id_number', '784-19' || (70 + floor(random() * 30))::int || '-' || (1000000 + floor(random() * 8999999))::bigint || '-' || floor(random() * 10)::int,
+      'customer_id', cu.id, 'counterparty_name', cu.name, 'seller_id_type', 'emirates_id', 'seller_id_number', '784-19' || (70 + floor(random()::numeric * 30))::int || '-' || (1000000 + floor(random()::numeric * 8999999))::bigint || '-' || floor(random()::numeric * 10)::int,
       'items', jsonb_build_array(jsonb_build_object('mode', 'bulk', 'karat', k, 'weight', w,
-        'price', round(w * (select price_per_gram from gold_prices where store_id = S and karat = k) * (0.93 + random() * 0.04), 2),
-        'description', 'كسر ' || k || ' — ' || (array['خاتم قديم', 'حلق مكسور', 'سلسال مقطوع', 'أساور قديمة'])[1 + floor(random() * 4)::int]))));
+        'price', round(w * (select price_per_gram from gold_prices where store_id = S and karat = k) * (0.93 + random()::numeric * 0.04), 2),
+        'description', 'كسر ' || k || ' — ' || (array['خاتم قديم', 'حلق مكسور', 'سلسال مقطوع', 'أساور قديمة'])[1 + floor(random()::numeric * 4)::int]))));
     minute := least(minute + 45, 1290);
     perform gm_demo_shift(S, (day + make_interval(mins => minute)) at time zone 'Asia/Dubai');
   end if;
 
   -- 5) a small expense
-  if random() < 0.7 then
+  if random()::numeric < 0.7 then
     perform cash_voucher(jsonb_build_object('store_id', S, 'kind', 'out', 'party', 'expense',
-      'category_id', (select id from expense_categories where store_id = S and name = (array['ضيافة', 'مواصلات', 'صيانة'])[1 + floor(random() * 3)::int]),
-      'amount', 40 + floor(random() * 120)::int, 'notes', (array['قهوة وتمر للزبائن', 'توصيل طلبية', 'تصليح إضاءة الفترينة', 'ضيافة'])[1 + floor(random() * 4)::int]));
+      'category_id', (select id from expense_categories where store_id = S and name = (array['ضيافة', 'مواصلات', 'صيانة'])[1 + floor(random()::numeric * 3)::int]),
+      'amount', 40 + floor(random()::numeric * 120)::int, 'notes', (array['قهوة وتمر للزبائن', 'توصيل طلبية', 'تصليح إضاءة الفترينة', 'ضيافة'])[1 + floor(random()::numeric * 4)::int]));
     perform gm_demo_shift(S, (day + time '21:30') at time zone 'Asia/Dubai');
   end if;
 
