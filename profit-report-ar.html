@@ -256,7 +256,7 @@ async function applyFilters() {
   document.getElementById('pr-sections').innerHTML = '<p class="text-center text-on-surface-variant text-sm py-6">جارِ الحساب...</p>';
   document.getElementById('items-tbody').innerHTML = '';
 
-  const [invRes, tmRes, staffRes, expRes, stockRes, lotsRes, discRes, gpRes, tdRes] = await Promise.all([
+  const [invRes, tmRes, staffRes, expRes, stockRes, lotsRes, discRes, gpRes, tdRes, glRes] = await Promise.all([
     gmFetchAllRows(() => goldmindClient.from('invoices').select('id, store_id, invoice_number, created_at, type, created_by, total_amount')
       .in('store_id', SCOPE.ids()).in('type', ['sale', 'return', 'buyRetail', 'buyTrader']).neq('status', 'cancelled')
       .gte('created_at', range.from).lt('created_at', range.to).order('created_at', { ascending: false })),
@@ -272,7 +272,9 @@ async function applyFilters() {
       .gte('created_at', range.from).lt('created_at', range.to)),
     goldmindClient.from('gold_prices').select('karat, price_per_gram').eq('store_id', GOLDMIND_STORE_ID).eq('karat', 24).maybeSingle(),
     gmFetchAllRows(() => goldmindClient.from('trader_movements').select('movement_type, fab_fee_amount').in('store_id', SCOPE.ids()).eq('source', 'discount')
-      .gte('created_at', range.from).lt('created_at', range.to))
+      .gte('created_at', range.from).lt('created_at', range.to)),
+    gmFetchAllRows(() => goldmindClient.from('gold_loss_log').select('value').in('store_id', SCOPE.ids()).is('cancelled_at', null)
+      .gte('happened_at', range.from).lt('happened_at', range.to))
   ]);
   if (run !== RUN) return;
   const price24Now = Number(gpRes && gpRes.data && gpRes.data.price_per_gram) || 0;
@@ -386,8 +388,10 @@ async function applyFilters() {
   // discounts with traders on the cash balance: in their favour = less profit, in ours = more profit
   const trDisc = ((tdRes && tdRes.data) || []).reduce((a, m) => { const v = Number(m.fab_fee_amount) || 0; if (m.movement_type === 'debt_increase') a.forTrader += v; else a.forShop += v; return a; }, { forTrader: 0, forShop: 0 });
   // expenses, discounts and scrap belong to the whole shop, not to a box
+  // خياس الذهب (+ loss / − gain) belongs to the whole shop too; no table yet → 0
+  const goldLoss = (glRes && !glRes.error) ? (glRes.data || []).reduce((a, r) => a + (Number(r.value) || 0), 0) : 0;
   const shopProfit = boxFilter ? retail.profit + ws.profit
-    : retail.profit + ws.profit + scrapProfit.amount - expensesTotal - discountsTotal + trDisc.forShop - trDisc.forTrader;
+    : retail.profit + ws.profit + scrapProfit.amount - expensesTotal - discountsTotal + trDisc.forShop - trDisc.forTrader - goldLoss;
   const brief = [
     ['مبيعات الزبائن', W.gross, W.acc, retail.revenue],
     ['ربح مبيعات الزبائن', null, null, retail.profit],
@@ -397,6 +401,7 @@ async function applyFilters() {
     ['خصومات على ديون الزبائن', null, null, discountsTotal],
     ['خصومات التجار لصالح المحل (تُضاف للربح)', null, null, trDisc.forShop],
     ['خصومات لصالح التجار (تُخصم من الربح)', null, null, trDisc.forTrader],
+    ...(goldLoss && !boxFilter ? [[goldLoss > 0 ? 'خياس الذهب (يُخصم من الربح)' : 'زيادة وزن الذهب (تُضاف للربح)', null, null, Math.abs(goldLoss)]] : []),
     ['إدخال بضاعة من التجار', inT.gross, inT.acc, inFee],
     ['إخراج بضاعة للتجار', ws.gross, ws.pieceAcc, ws.fee],
     ['إخراج كسر للتجار بالكلفة', scrapOut.gross, scrapOut.acc, null],
@@ -458,6 +463,7 @@ async function applyFilters() {
         ${!boxFilter && discountsTotal ? line('خصومات على ديون الزبائن (تُخصم من الربح)', null, null, discountsTotal, red) : ''}
         ${!boxFilter && trDisc.forShop ? line('خصومات التجار لصالح المحل (تُضاف للربح)', null, null, trDisc.forShop, green) : ''}
         ${!boxFilter && trDisc.forTrader ? line('خصومات لصالح التجار (تُخصم من الربح)', null, null, trDisc.forTrader, red) : ''}
+        ${!boxFilter && goldLoss ? line('<a href="gold-loss-ar.html" style="text-decoration:underline">' + (goldLoss > 0 ? 'خياس الذهب (يُخصم من الربح)' : 'زيادة وزن الذهب (تُضاف للربح)') + '</a>', null, null, Math.abs(goldLoss), goldLoss > 0 ? red : '') : ''}
         ${line(boxFilter ? 'صافي ربح الصندوق' : 'صافي ربح المحل', null, null, shopProfit, 'background:#D7EBD2;color:#14532d;font-size:17px;')}
         ${group('2) حركة الذهب (لا تدخل في حساب الربح)')}
         ${!boxFilter ? line('مشتريات الكسر', scrapT.gross, scrapT.acc, scrapPaid) : ''}

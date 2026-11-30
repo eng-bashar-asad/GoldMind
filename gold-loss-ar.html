@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html class="light" dir="rtl" lang="ar"><head>
+<meta charset="utf-8"/>
+<link rel="manifest" href="manifest.json"/>
+<link rel="apple-touch-icon" href="apple-touch-icon.png"/>
+<meta name="theme-color" content="#0f172a"/>
+<meta name="mobile-web-app-capable" content="yes"/>
+<meta name="apple-mobile-web-app-capable" content="yes"/>
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>خياس الذهب | GoldMind</title>
+<script src="https://cdn.tailwindcss.com/3.4.17?plugins=forms@0.5.10,container-queries@0.1.1"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js" integrity="sha384-TcHRA3zBbn+Lexh5n+Oil4guNPOS3rjNDpGRAN46u/s/mB2IZ50ceC6TYDU2yvgK" crossorigin="anonymous"></script>
+<script src="supabase-config.js?v=68"></script>
+<script src="theme.js?v=117"></script>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600&family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+        tailwind.config = { darkMode: "class", theme: { extend: {
+          "colors": {
+                  "on-surface-variant": "var(--gm-on-surface-variant)", "secondary": "var(--gm-secondary)",
+                  "error": "#ba1a1a", "on-secondary": "#ffffff",
+                  "on-surface": "var(--gm-on-surface)", "surface-container-low": "var(--gm-surface-low)", "on-primary": "var(--gm-on-primary)",
+                  "background": "var(--gm-bg-elevated)", "outline-variant": "var(--gm-outline-variant)", "surface-container-lowest": "var(--gm-surface-lowest)",
+                  "surface": "var(--gm-bg-elevated)", "primary": "var(--gm-primary)", "on-background": "var(--gm-on-primary)", "outline": "#76777d"
+          },
+          "fontFamily": { "body-md": ["Inter"], "data-mono": ["IBM Plex Sans"], "headline-md": ["Inter"] },
+          "spacing": { "margin-desktop": "40px", "margin-mobile": "16px", "container-max": "1100px" }
+        } } }
+    </script>
+<style>
+    html { font-size: 87.5%; }
+    .material-symbols-outlined { font-variation-settings: 'FILL' 0, 'wght' 400; font-size: 18px; }
+    body { min-height: max(884px, 100dvh); }
+    .gl-num { font-family: 'IBM Plex Sans', sans-serif; direction: ltr; white-space: nowrap; }
+    .gl-row { display: grid; grid-template-columns: 1fr auto; gap: 4px 14px; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--gm-outline-variant); }
+    .gl-row:last-child { border-bottom: 0; }
+    .gl-loss { color: #b42318; } .gl-gain { color: #15803d; }
+    .gl-btn { min-height: 36px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--gm-outline-variant); font-size: 12px; font-weight: 600; }
+    @media print { .no-print { display: none !important; } header { position: static !important; } body { background: #fff !important; min-height: 0; } }
+</style>
+</head>
+<body class="bg-background font-body-md text-on-surface antialiased min-h-screen flex flex-col overflow-x-hidden">
+<main class="flex-1 pb-24 md:pb-8 flex flex-col">
+<header class="bg-surface-container-lowest text-primary flex justify-between items-center px-margin-mobile md:px-margin-desktop w-full h-16 sticky top-0 z-40 border-b border-outline-variant">
+<div class="flex items-center gap-3">
+<button onclick="gmSmartBack('reports-ar.html')" class="no-print cursor-pointer active:opacity-80 font-bold min-w-[44px] min-h-[44px]" style="direction:ltr;font-size:32px;line-height:1;" aria-label="رجوع">&#8594;</button>
+<h1 class="font-headline-md text-[18px] font-bold text-primary">خياس الذهب</h1>
+</div>
+<button onclick="window.print()" class="no-print h-9 px-3 flex items-center gap-1 rounded-lg border border-outline-variant text-[12px] font-semibold"><span class="material-symbols-outlined">print</span> طباعة</button>
+</header>
+<div class="px-margin-mobile md:px-margin-desktop py-5 md:py-8 max-w-container-max mx-auto w-full space-y-4">
+
+<!-- month-end: what is left with each modification intermediary (بشار 2026-11-30) -->
+<section id="gl-due" class="hidden bg-amber-50 border border-amber-200 text-amber-900 rounded-xl p-4 space-y-3"></section>
+
+<div class="no-print bg-surface-container-lowest border border-outline-variant rounded-xl p-4 grid grid-cols-2 md:grid-cols-3 gap-3 items-end">
+<label class="block"><span class="block text-[11px] font-semibold text-on-surface-variant mb-1">من تاريخ</span>
+<input type="date" id="gl-from" class="w-full h-11 border border-outline-variant rounded-lg px-3 text-[13px]"/></label>
+<label class="block"><span class="block text-[11px] font-semibold text-on-surface-variant mb-1">إلى تاريخ</span>
+<input type="date" id="gl-to" class="w-full h-11 border border-outline-variant rounded-lg px-3 text-[13px]"/></label>
+<button onclick="glLoad()" class="col-span-2 md:col-span-1 h-11 bg-primary text-on-primary rounded-lg text-sm font-semibold">عرض</button>
+</div>
+
+<div id="gl-tiles" class="grid grid-cols-3 gap-3"></div>
+<div id="gl-state" class="text-center text-on-surface-variant text-sm py-10">جارِ التحميل...</div>
+<section id="gl-list" class="hidden bg-surface-container-lowest border border-outline-variant rounded-xl overflow-hidden"></section>
+<p class="no-print text-[11.5px] text-on-surface-variant leading-relaxed">الخياس = نقص الوزن عن الوزن المحاسبي للقطعة عند البيع، أو ما بقي عند وسيط التعديل آخر الشهر (ذهب ومصنعية). الزيادة = وزن فوق الوزن القائم أو ما رجع زيادة من الوسيط. القيمة بسعر يوم الحركة، وتُخصم من صافي الربح (الزيادة تُضاف). لا يظهر شيء من هذا على فاتورة الزبون.</p>
+</div>
+</main>
+
+<script>
+const w3 = n => (Math.round(Number(n || 0) * 1000) / 1000).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 3 });
+const m2 = n => Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const dayKey = d => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dubai' }).format(d ? new Date(d) : new Date());
+let GL = { rows: [], cur: '' };
+
+async function init() {
+  const session = await requireGoldMindSession('login-entry-ar.html');
+  if (!session) return;
+  const { data: me } = await goldmindClient.from('staff').select('role, permissions').eq('id', GOLDMIND_STAFF_ID).maybeSingle();
+  const perms = (me && me.permissions) || {};
+  if (!(me && (me.role === 'owner' || perms.gold_loss))) { alert('ليس لديك صلاحية خياس الذهب.'); location.href = 'index-ar.html'; return; }
+  const { data: st } = await goldmindClient.from('stores').select('currency').eq('id', GOLDMIND_STORE_ID).maybeSingle();
+  GL.cur = ((st && st.currency) || 'AED').toUpperCase();
+  const today = dayKey();
+  document.getElementById('gl-from').value = today.slice(0, 8) + '01';
+  document.getElementById('gl-to').value = today;
+  glDue();
+  glLoad();
+}
+
+async function glDue() {
+  const box = document.getElementById('gl-due');
+  const { data, error } = await goldmindClient.rpc('gold_loss_review_due', { p_store: GOLDMIND_STORE_ID });
+  if (error || !(data && data.length)) { box.classList.add('hidden'); return; }
+  const mLabel = new Intl.DateTimeFormat('ar', { month: 'long', year: 'numeric', numberingSystem: 'latn' }).format(new Date(data[0].month + 'T12:00:00'));
+  box.innerHTML = '<h2 class="font-bold text-[15px]">مراجعة وسطاء التعديل — ' + gmEscapeHtml(mLabel) + '</h2>'
+    + '<p class="text-[12px]">بقي هذا الرصيد عند الوسيط. «اعتماد» يسجّله خياساً (ناقص) أو زيادة، ويصفّر رصيد الوسيط بسند إدخال.</p>'
+    + data.map(r => {
+      const g = Number(r.gold_24k), mk = Number(r.making);
+      const txt = (Math.abs(g) >= 0.0005 ? (g > 0 ? 'ذهب ناقص ' : 'ذهب زائد ') + '<span class="gl-num">' + w3(Math.abs(g)) + ' غ</span> عيار 24' : '')
+        + (Math.abs(mk) >= 0.005 ? (Math.abs(g) >= 0.0005 ? ' · ' : '') + (mk > 0 ? 'مصنعية بقيت عنده ' : 'مصنعية زائدة ') + '<span class="gl-num">' + m2(Math.abs(mk)) + ' ' + GL.cur + '</span>' : '');
+      return '<div class="bg-white/70 rounded-lg p-3 flex flex-wrap items-center gap-2 justify-between"><div><b>' + gmEscapeHtml(r.name) + '</b><div class="text-[12.5px] mt-0.5">' + txt + '</div></div>'
+        + '<div class="flex gap-2"><button class="gl-btn bg-primary text-on-primary" onclick="glSettle(\'' + r.party_id + '\',\'' + r.month + '\')">اعتماد</button>'
+        + '<button class="gl-btn" onclick="glPostpone(\'' + r.party_id + '\',\'' + r.month + '\')">أجّل</button></div></div>';
+    }).join('');
+  box.classList.remove('hidden');
+}
+
+async function glSettle(party, month) {
+  if (!confirm('اعتماد رصيد الوسيط خياساً/زيادة لهذا الشهر؟ يُصفَّر رصيده بسند إدخال، ويمكن التراجع بإلغاء الحركة من القائمة.')) return;
+  const { data, error } = await goldmindClient.rpc('settle_intermediary_gold', { p_party: party, p_month: month, p_notes: null });
+  if (error) { alert('تعذّر الاعتماد: ' + error.message); return; }
+  alert('تم — سند ' + data.voucher + '، القيمة ' + m2(data.value) + ' ' + GL.cur + '.');
+  glDue(); glLoad();
+}
+async function glPostpone(party, month) {
+  const { error } = await goldmindClient.rpc('postpone_intermediary_review', { p_party: party, p_month: month });
+  if (error) { alert('تعذّر: ' + error.message); return; }
+  glDue();
+}
+
+async function glLoad() {
+  const st = document.getElementById('gl-state'), list = document.getElementById('gl-list');
+  st.textContent = 'جارِ التحميل...'; st.classList.remove('hidden'); list.classList.add('hidden');
+  const from = document.getElementById('gl-from').value, to = document.getElementById('gl-to').value;
+  if (!from || !to) { st.textContent = 'اختر الفترة.'; return; }
+  const toNext = new Date(to + 'T00:00:00+04:00'); toNext.setDate(toNext.getDate() + 1);
+  const { data, error } = await goldmindClient.from('gold_loss_log')
+    .select('*, invoice:invoice_id(invoice_number), piece:piece_id(barcode), party:party_id(name)')
+    .eq('store_id', GOLDMIND_STORE_ID).is('cancelled_at', null)
+    .gte('happened_at', from + 'T00:00:00+04:00').lt('happened_at', toNext.toISOString())
+    .order('happened_at', { ascending: false });
+  if (error) { st.textContent = 'تعذّر التحميل: ' + error.message; return; }
+  GL.rows = data || [];
+  const loss = GL.rows.filter(r => Number(r.value) > 0).reduce((a, r) => a + Number(r.value), 0);
+  const gain = GL.rows.filter(r => Number(r.value) < 0).reduce((a, r) => a - Number(r.value), 0);
+  const tile = (t, v, c) => '<div class="bg-surface-container-lowest border border-outline-variant rounded-xl p-3"><div class="text-[11.5px] text-on-surface-variant">' + t + '</div><div class="font-bold text-[16px] gl-num ' + c + '" style="text-align:right">' + m2(v) + '</div></div>';
+  document.getElementById('gl-tiles').innerHTML = tile('خياس (يُخصم)', loss, 'gl-loss') + tile('زيادة (تُضاف)', gain, 'gl-gain') + tile('الأثر على الربح', gain - loss, gain - loss < 0 ? 'gl-loss' : 'gl-gain');
+  if (!GL.rows.length) { st.textContent = 'لا توجد حركات خياس في هذه الفترة.'; return; }
+  st.classList.add('hidden');
+  list.innerHTML = GL.rows.map(r => {
+    const g = Number(r.grams), isLoss = Number(r.value) > 0;
+    const what = r.kind === 'sale'
+      ? 'بيع قطعة <span class="gl-num">' + gmEscapeHtml((r.piece && r.piece.barcode) || '') + '</span>' + (r.invoice ? ' · فاتورة <a class="underline" href="invoice-print-ar.html?id=' + r.invoice_id + '"><span class="gl-num">' + gmEscapeHtml(r.invoice.invoice_number) + '</span></a>' : '')
+      : 'وسيط تعديل: ' + gmEscapeHtml((r.party && r.party.name) || '') + ' · شهر <span class="gl-num">' + gmEscapeHtml(String(r.month || '').slice(0, 7)) + '</span>';
+    const detail = (isLoss ? 'خياس ' : 'زيادة ') + '<span class="gl-num">' + w3(Math.abs(g)) + ' غ</span> عيار ' + r.karat
+      + (Number(r.making_amount) ? ' · مصنعية <span class="gl-num">' + m2(r.making_amount) + '</span>' : '')
+      + ' · ' + gmEscapeHtml(gmFormatDateTime(r.happened_at)) + (r.notes ? ' · ' + gmEscapeHtml(r.notes) : '');
+    return '<div class="gl-row"><div><div class="font-bold text-[13.5px]">' + what + '</div><div class="text-[11.5px] text-on-surface-variant mt-0.5">' + detail + '</div>'
+      + '<div class="no-print flex gap-2 mt-2">' + (r.kind === 'sale' ? '<button class="gl-btn" onclick="glEdit(\'' + r.id + '\')">تعديل</button>' : '')
+      + '<button class="gl-btn text-error" onclick="glCancel(\'' + r.id + '\')">إلغاء</button></div></div>'
+      + '<div class="font-bold text-[14.5px] gl-num ' + (isLoss ? 'gl-loss' : 'gl-gain') + '">' + (isLoss ? '−' : '+') + m2(Math.abs(r.value)) + '</div></div>';
+  }).join('');
+  list.classList.remove('hidden');
+}
+
+async function glEdit(id) {
+  const r = GL.rows.find(x => x.id === id); if (!r) return;
+  const v = prompt('فرق الوزن بالغرام (موجب = خياس، سالب = زيادة):', String(Number(r.grams)));
+  if (v == null) return;
+  const g = Number(v);
+  if (!isFinite(g) || g === 0) { alert('أدخل رقماً غير الصفر. لحذف الحركة استخدم «إلغاء».'); return; }
+  const { error } = await goldmindClient.rpc('update_gold_loss', { p_id: id, p_grams: g, p_notes: r.notes || null });
+  if (error) { alert('تعذّر التعديل: ' + error.message); return; }
+  glLoad();
+}
+async function glCancel(id) {
+  const r = GL.rows.find(x => x.id === id); if (!r) return;
+  if (!confirm(r.kind === 'sale' ? 'إلغاء هذه الحركة؟ يرجع الربح كما لو لم تُسجَّل.' : 'إلغاء تسوية الوسيط؟ يُحذف سند التسوية ويرجع رصيده كما كان.')) return;
+  const { error } = await goldmindClient.rpc('cancel_gold_loss', { p_id: id });
+  if (error) { alert('تعذّر الإلغاء: ' + error.message); return; }
+  glDue(); glLoad();
+}
+init();
+</script>
+</body></html>

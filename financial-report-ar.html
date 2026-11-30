@@ -432,7 +432,10 @@ async function build(from, to) {
   const price24 = Number(((pricesR.data || []).find(r => Number(r.karat) === 24) || {}).price_per_gram) || 0;
   const wsProfit = gmSumTraderGive(givenR.data || [], price24).profit;
   const salesProfitAll = P.profit + wsProfit;  // customers + wholesale traders
-  const netProfit = salesProfitAll + scrapProfit - expTotal - discTotal + trDiscShop - trDiscTrader;
+  // خياس الذهب: + loss / − gain, valued on the day (gold_loss_log). No table yet / no permission → 0.
+  const glR = await gmFetchAllRows(() => q().from('gold_loss_log').select('value').in('store_id', S).is('cancelled_at', null).gte('happened_at', from).lt('happened_at', to));
+  const goldLoss = glR.error ? 0 : (glR.data || []).reduce((a, r) => a + (Number(r.value) || 0), 0);
+  const netProfit = salesProfitAll + scrapProfit - expTotal - discTotal + trDiscShop - trDiscTrader - goldLoss;
   let h = '';
   if (frOn('goldbal')) h += frGoldBalance(invoices, items, buyItems, priceMap, STC, piecesR.data || [], lotsR.data || []);
   // profit line: sales → profit − expenses = net. Purchases are their own item
@@ -440,7 +443,7 @@ async function build(from, to) {
   const tile = t => `<div class="fr-card ${t[3] || ''}"><div class="text-[12px] fr-mut">${t[0]}</div><div class="text-[18px] font-bold ${t[2]}" dir="ltr" style="text-align:right;">${t[1]}</div>${t[4] ? `<div class="text-[11px] fr-mut">${t[4]}</div>` : ''}</div>`;
   const tiles = canProfit
     ? [['صافي المبيعات', money(netSales), ''], ['ربح المبيعات' + (wsProfit ? ' (زبائن + جملة)' : ''), money(salesProfitAll), cls(salesProfitAll)],
-       ['المصاريف (تُخصم من الربح)', money(expTotal), ''], ['صافي الربح = ربح المبيعات' + (wsProfit ? ' + ربح الجملة' : '') + (scrapProfit ? ' + ربح الكسر' : '') + ' − المصاريف' + (discTotal ? ' − خصومات الديون' : '') + (trDiscShop || trDiscTrader ? ' ± خصومات التجار' : ''), money(netProfit), cls(netProfit)]]
+       ['المصاريف (تُخصم من الربح)', money(expTotal), ''], ['صافي الربح = ربح المبيعات' + (wsProfit ? ' + ربح الجملة' : '') + (scrapProfit ? ' + ربح الكسر' : '') + ' − المصاريف' + (discTotal ? ' − خصومات الديون' : '') + (trDiscShop || trDiscTrader ? ' ± خصومات التجار' : '') + (goldLoss ? ' ± خياس الذهب' : ''), money(netProfit), cls(netProfit)]]
     : [['صافي المبيعات', money(netSales), ''], ['المصاريف', money(expTotal), '']];
   tiles.push(['المشتريات', money(buysTotal), '', 'col-span-2', 'بند مستقل — لا تُخصم من الربح (شراء ذهب يدخل المخزن)']);
   if (frOn('summary')) h += `<div id="fr-tiles" class="grid grid-cols-2 gap-2">${tiles.map(tile).join('')}</div>`;
@@ -471,6 +474,7 @@ async function build(from, to) {
       ${discTotal ? row('خصومات على ديون الزبائن', money(-discTotal)) : ''}
       ${trDiscShop ? row('خصومات التجار لصالح المحل', money(trDiscShop)) : ''}
       ${trDiscTrader ? row('خصومات لصالح التجار', money(-trDiscTrader)) : ''}
+      ${goldLoss ? row('<a href="gold-loss-ar.html" style="text-decoration:underline">' + (goldLoss > 0 ? 'خياس الذهب' : 'زيادة وزن الذهب') + '</a>', money(-goldLoss)) : ''}
       ${row('صافي الربح', `<span class="${cls(netProfit)}">${money(netProfit)}</span>`, ' class="tot"')}
     </table>`, P.estimated ? `تنبيه: ${P.estimated} سطر قديم بلا سعر ذهب محفوظ — حُسب بسعر اليوم تقديرياً.` : 'نفس طريقة تقرير الأرباح بالضبط.');
   }

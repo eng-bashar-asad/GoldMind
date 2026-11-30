@@ -2327,6 +2327,13 @@ body.gm-drawer-open main.gm-pushable{transform:translateX(-46px) scale(.92);filt
             }
 
             const alerts = [];
+            // خياس الذهب: month-end review of what is left with modification intermediaries (fails silently)
+            if (hasPerm('gold_loss')) {
+                try {
+                    const { data: due } = await goldmindClient.rpc('gold_loss_review_due', { p_store: GOLDMIND_STORE_ID });
+                    if (due && due.length) alerts.push({ href: 'gold-loss-ar.html', icon: 'scale', text: 'رصيد باقٍ عند ' + (due.length === 1 ? 'وسيط التعديل «' + gmEscapeHtml(due[0].name) + '»' : due.length + ' وسطاء تعديل') + ' عن الشهر الماضي — اعتمده خياساً/زيادة أو أجّله' });
+                } catch (e) { /* not migrated yet */ }
+            }
             // (low bulk-lot alert removed at the owner's request — it confused more than it helped)
             if (alerts.length > 0) {
                 const wrap = document.getElementById('alertsWrap');

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'goldmind-shell-v489';
+const CACHE_NAME = 'goldmind-shell-v490';
 // Inside the installed app (Capacitor serves the bundled files from https://localhost) the files are
 // already on the phone, and this worker survives an app update: it kept serving the PREVIOUS version's
 // cached theme.js / build-info.json on the first launch after updating, so the update bar came back
@@ -12,7 +12,7 @@ const SHELL_ASSETS = [
   './icon-512.png',
   './supabase-config.js?v=68',
   './theme.js?v=117',
-  './gm-invoice-edit.js?v=6',
+  './gm-invoice-edit.js?v=7',
   './index-ar.html',
   './new-sale-ar.html',
   './invoice-print-ar.html',
@@ -28,6 +28,7 @@ const SHELL_ASSETS = [
   './gm-home-charts.js?v=3',
   './gm-home-tools.js?v=2',
   './gm-profit.js?v=7',
+  './gm-gold-loss.js?v=1',
   './gm-report.js?v=4',
   './gm-nav.js?v=35'
 ];
