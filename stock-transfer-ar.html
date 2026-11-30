@@ -76,6 +76,12 @@
 <div id="sale-box" class="hidden flex flex-col gap-2 p-3 rounded-lg border border-primary">
 <div class="font-bold text-[13px]">تسكير بيع الكسر</div>
 <div id="sale-program" class="text-[12px]"></div>
+<button type="button" onclick="document.getElementById('sale-price-box').classList.toggle('hidden')" class="self-start min-h-[44px] text-[12px] font-semibold text-primary flex items-center gap-1"><span class="material-symbols-outlined">edit</span>تغيير سعر الغرام / سعر البورصة</button>
+<div id="sale-price-box" class="hidden grid grid-cols-2 gap-2">
+<label class="flex flex-col gap-1 text-[12px] font-semibold">سعر غرام عيار 24<input id="sale-p24" type="number" step="0.01" min="0" inputmode="decimal" class="h-11 border border-outline-variant rounded-lg px-3 font-data-mono" dir="ltr"/></label>
+<label class="flex flex-col gap-1 text-[12px] font-semibold">سعر الأونصة (البورصة)<input id="sale-oz" type="number" step="0.01" min="0" inputmode="decimal" class="h-11 border border-outline-variant rounded-lg px-3 font-data-mono" dir="ltr"/></label>
+<p id="sale-rate-note" class="col-span-2 text-[11px] text-on-surface-variant"></p>
+</div>
 <label class="flex flex-col gap-1 text-[12px] font-semibold">المبلغ المقبوض فعلاً<input id="sale-received" type="number" step="0.01" min="0" inputmode="decimal" class="h-11 border border-outline-variant rounded-lg px-3 font-data-mono" dir="ltr"/></label>
 <label class="flex flex-col gap-1 text-[12px] font-semibold">طريقة القبض<select id="sale-method" class="h-11 border border-outline-variant rounded-lg px-3 text-right"><option value="cash">نقداً — يدخل الصندوق اليومي</option><option value="none">لا يدخل الصندوق اليومي (تحويل / سُجِّل بمكان آخر)</option></select></label>
 <label class="flex flex-col gap-1 text-[12px] font-semibold">لمن بِيع الكسر (اسم التاجر أو الشخص) وملاحظات<textarea id="sale-notes" class="h-16 border border-outline-variant rounded-lg px-3 py-2 text-right" placeholder="مثال: المصفّي أبو محمد — بعد الحرق وإزالة الحجر"></textarea></label>
@@ -289,10 +295,12 @@ async function refreshParty() {
         + '<div class="text-[11px] opacity-80">موجب = لنا لدى المستودع · ما يدخل منه قطعاً أو كسراً يُخصم من الذهب والمصنعية</div></div>'
       : '<div class="text-on-surface-variant">لا يوجد رصيد لدى هذا الوسيط.</div>';
     if (current.kind === 'scrap_sale' && g24 > 0.0005) {
-      SALE.program = Math.round((g24 * (prices[24] || 0) + fabV) * 100) / 100;
-      document.getElementById('sale-program').innerHTML = 'قيمة الكسر بسعر البرنامج اليوم: <b class="font-data-mono">' + n(g24, 3) + 'غ عيار 24 × ' + n(prices[24] || 0, 2) + (Math.abs(fabV) > 0.005 ? ' + ' + money(fabV) : '') + ' = ' + money(SALE.program) + '</b>';
+      SALE.g24 = g24; SALE.fab = fabV;
+      document.getElementById('sale-p24').value = prices[24] || '';
+      document.getElementById('sale-oz').value = prices[24] ? (prices[24] * 31.1035 / SALE.rate).toFixed(2) : '';
+      document.getElementById('sale-rate-note').textContent = 'غرام 24 = الأونصة ÷ 31.1035' + (SALE.rate !== 1 ? ' × ' + SALE.rate : '') + ' — يُستعمل لهذا التسكير فقط ولا يغيّر أسعار البرنامج.';
       document.getElementById('sale-box').classList.remove('hidden');
-      saleProfit();
+      saleProgram();
     }
   } else if (current.kind === 'gift') {
     const outs = L.filter(l => l.direction === 'out');
@@ -399,8 +407,19 @@ async function saveVoucherLine(vid, lid, btn) {
 
 // ---- OUT ----
 document.getElementById('out-barcode').addEventListener('keydown', e => { if (e.key === 'Enter') addOutPiece(); });
-const SALE = { program: 0 };
+const SALE = { program: 0, g24: 0, fab: 0, rate: 1, p24: 0 };
 document.getElementById('sale-received').addEventListener('input', saleProfit);
+// one price for this sale only: typing the gram price fills the ounce and the other way round
+document.getElementById('sale-p24').addEventListener('input', e => { const v = Number(e.target.value); document.getElementById('sale-oz').value = v > 0 ? (v * 31.1035 / SALE.rate).toFixed(2) : ''; saleProgram(); });
+document.getElementById('sale-oz').addEventListener('input', e => { const v = Number(e.target.value); document.getElementById('sale-p24').value = v > 0 ? (v / 31.1035 * SALE.rate).toFixed(2) : ''; saleProgram(); });
+function saleProgram() {
+  SALE.p24 = Number(document.getElementById('sale-p24').value) || 0;
+  SALE.program = Math.round((SALE.g24 * SALE.p24 + SALE.fab) * 100) / 100;
+  const changed = Math.abs(SALE.p24 - (prices[24] || 0)) > 0.004;
+  document.getElementById('sale-program').innerHTML = (changed ? 'قيمة الكسر بالسعر الذي اخترته: ' : 'قيمة الكسر بسعر البرنامج اليوم: ')
+    + '<b class="font-data-mono">' + n(SALE.g24, 3) + 'غ عيار 24 × ' + n(SALE.p24, 2) + (Math.abs(SALE.fab) > 0.005 ? ' + ' + money(SALE.fab) : '') + ' = ' + money(SALE.program) + '</b>';
+  saleProfit();
+}
 function saleProfit() {
   const r = Number(document.getElementById('sale-received').value), el = document.getElementById('sale-profit');
   if (!(r > 0)) { el.textContent = ''; return; }
@@ -413,12 +432,13 @@ async function saveScrapSale() {
   msg('sale-msg', '');
   if (!(r > 0)) { msg('sale-msg', 'أدخل المبلغ المقبوض', true); return; }
   if (!notes) { msg('sale-msg', 'اكتب لمن بِيع الكسر', true); return; }
+  if (!(SALE.p24 > 0)) { msg('sale-msg', 'أدخل سعر غرام عيار 24', true); return; }
   const p = r - SALE.program;
   if (!confirm('تسكير بيع الكسر بمبلغ ' + money(r) + '؟\nقيمة البرنامج ' + money(SALE.program) + ' — ' + (p >= 0 ? 'ربح ' : 'خسارة ') + money(Math.abs(p)) + '.')) return;
   const btn = document.getElementById('sale-btn'); btn.disabled = true;
-  const { data, error } = await goldmindClient.rpc('sell_scrap_party', { p_party: current.id, p_received: r, p_method: document.getElementById('sale-method').value, p_notes: notes });
+  const { data, error } = await goldmindClient.rpc('sell_scrap_party', { p_party: current.id, p_received: r, p_method: document.getElementById('sale-method').value, p_notes: notes, p_price24: SALE.p24 });
   btn.disabled = false;
-  if (error) { msg('sale-msg', /sell_scrap_party|PGRST202/.test(error.message + (error.code || '')) ? 'يحتاج تحديث قاعدة البيانات أولاً (ملف 20261130190000_scrap_sale_party.sql).' : 'تعذّر الحفظ: ' + error.message, true); return; }
+  if (error) { msg('sale-msg', /sell_scrap_party|PGRST202/.test(error.message + (error.code || '')) ? 'يحتاج تحديث قاعدة البيانات أولاً (ملف 20261130200000_scrap_sale_price.sql).' : 'تعذّر الحفظ: ' + error.message, true); return; }
   document.getElementById('sale-received').value = ''; document.getElementById('sale-notes').value = '';
   msg('save-success', 'تم بيع الكسر — سند ' + data.voucher + ' · ' + (data.profit >= 0 ? 'ربح ' : 'خسارة ') + money(Math.abs(data.profit)), false);
   refreshParty(); loadAllVouchers();
@@ -657,8 +677,9 @@ async function loadAllVouchers() {
   if (!session) return;
   const [{ data: me }, { data: store }] = await Promise.all([
     goldmindClient.from('staff').select('role, permissions').eq('id', GOLDMIND_STAFF_ID).maybeSingle(),
-    goldmindClient.from('stores').select('currency').eq('id', GOLDMIND_STORE_ID).maybeSingle()
+    goldmindClient.from('stores').select('currency, last_gold_ounce_rate').eq('id', GOLDMIND_STORE_ID).maybeSingle()
   ]);
+  SALE.rate = Number(store && store.last_gold_ounce_rate) || 1;
   document.getElementById('loading-state').classList.add('hidden');
   const has = k => me && (me.role === 'owner' || (me.permissions && me.permissions[k] === true));
   if (!has('stock_transfers')) { document.getElementById('no-access').classList.remove('hidden'); return; }

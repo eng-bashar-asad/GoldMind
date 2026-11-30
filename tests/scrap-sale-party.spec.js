@@ -30,7 +30,26 @@ test('scrap-sale party: program value, profit preview, and the sale call with th
   await page.fill('#sale-notes', 'المصفّي أبو محمد');
   await page.click('#sale-btn');
   await expect.poll(() => calls.find(c => c.name === 'sell_scrap_party')).toBeTruthy();
-  expect(JSON.parse(calls.find(c => c.name === 'sell_scrap_party').body)).toEqual({ p_party: 'sp1', p_received: 2150, p_method: 'cash', p_notes: 'المصفّي أبو محمد' });
+  expect(JSON.parse(calls.find(c => c.name === 'sell_scrap_party').body)).toEqual({ p_party: 'sp1', p_received: 2150, p_method: 'cash', p_notes: 'المصفّي أبو محمد', p_price24: 100 });
+});
+
+test('changing the gram price (or the bourse ounce) re-values the scrap for this sale', async ({ page }) => {
+  const calls = await install(page, { db: db(), rpc: { sell_scrap_party: () => ({ body: { id: 'g1', voucher: 'IN-00002', profit: 0 } }) } });
+  page.on('dialog', d => d.accept());
+  await page.goto('/stock-transfer-ar.html');
+  await page.selectOption('#party-select', 'p:sp1');
+  await page.click('text=تغيير سعر الغرام / سعر البورصة');
+  await page.fill('#sale-oz', '3421.39'); // ÷ 31.1035 = 110.00
+  await expect(page.locator('#sale-p24')).toHaveValue('110.00');
+  await expect(page.locator('#sale-program')).toContainText('2,310.00');
+  await page.fill('#sale-p24', '105');
+  await expect(page.locator('#sale-oz')).toHaveValue('3265.87');
+  await page.fill('#sale-received', '2205');
+  await expect(page.locator('#sale-profit')).toContainText('0.00');
+  await page.fill('#sale-notes', 'تاجر');
+  await page.click('#sale-btn');
+  await expect.poll(() => calls.find(c => c.name === 'sell_scrap_party')).toBeTruthy();
+  expect(JSON.parse(calls.find(c => c.name === 'sell_scrap_party').body).p_price24).toBe(105);
 });
 
 test('a normal modification intermediary has no sale box', async ({ page }) => {
