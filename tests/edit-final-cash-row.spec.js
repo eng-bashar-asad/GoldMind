@@ -112,6 +112,25 @@ test('editing a retail purchase: a new line becomes a scrap lot, not a piece', a
   expect(calls.some(c => c.method === 'POST' && c.name === 'pieces')).toBe(false);
 });
 
+// بشار 2026-11-30: PINV-2026-000048's line was added on edit with no gold price → its purchase profit was lost
+test('a scrap line added on edit keeps the shop gold price (same karat line, else today)', async ({ page }) => {
+  const calls = await install(page, { db: base({
+    invoices: [{ id: 'p8', store_id: STORE, invoice_number: 'PINV-8', type: 'buyRetail', status: 'paid', payment_method: 'cash', total_amount: 100, amount_paid: 100, created_at: '2026-10-01T07:00:00Z' }],
+    invoice_items: [{ id: 'it8', invoice_id: 'p8', karat: 18, weight_grams: 1, line_total: 100, description: 'كسر', gold_price_per_gram: 86.08 }],
+    gold_prices: [{ store_id: STORE, karat: 18, price_per_gram: 90 }, { store_id: STORE, karat: 21, price_per_gram: 105 }],
+    customers: [], pieces: [], gold_stock_lots: [] }) });
+  await page.goto('/invoice-edit-ar.html?id=p8');
+  await page.waitForFunction(() => items.length === 1);
+  await page.evaluate(() => { items.push({ _new: true, karat: 18, weight_grams: 75, line_total: 5100, description: 'كسر 18' }, { _new: true, karat: 21, weight_grams: 2, line_total: 150, description: 'كسر 21' }); });
+  page.on('dialog', d => d.accept());
+  await page.click('#save-btn');
+  const body = c => (typeof c.body === 'string' ? JSON.parse(c.body || '{}') : c.body || {});
+  const lines = () => calls.filter(c => c.method === 'POST' && c.name === 'invoice_items').map(body);
+  await expect.poll(() => lines().length, { timeout: 8000 }).toBe(2);
+  expect(lines().find(l => l.karat === 18).gold_price_per_gram).toBe(86.08);
+  expect(lines().find(l => l.karat === 21).gold_price_per_gram).toBe(105);
+});
+
 // بشار 2026-11-30: PINV-2026-000048 edited 72 → 75 g, but the «كسر 18» box stayed at 72.
 // The scrap batch follows the line's weight (measured against the batch, so a re-save heals it)
 // and its karat; it can't drop below what already left the box.

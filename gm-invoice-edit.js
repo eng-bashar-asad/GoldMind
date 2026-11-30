@@ -199,8 +199,19 @@ async function gmSaveInvoiceEdit(s) {
 
   // brand-new lines (a purchase gets a new piece in stock; a sale line reuses a
   // piece found by barcode, or stays unlinked like a manual sale line)
+  // scrap added on edit needs the shop's gold price saved on the line, or its purchase profit is lost
+  // (PINV-2026-000048, بشار 2026-11-30): a line of the same karat on this invoice, else today's price
+  let todayPrices = null;
+  if (invoice.type === 'buyRetail' && items.some(i => i._new && i.gold_price_per_gram == null)) {
+    const { data: gp } = await goldmindClient.from('gold_prices').select('karat, price_per_gram').eq('store_id', GOLDMIND_STORE_ID);
+    todayPrices = {}; (gp || []).forEach(p => { todayPrices[p.karat] = Number(p.price_per_gram) || null; });
+  }
   for (const it of items.filter(i => i._new)) {
     let pieceId = it.piece_id, lotId = null;
+    if (todayPrices && it.gold_price_per_gram == null) {
+      const same = items.find(o => !o._new && Number(o.karat) === Number(it.karat) && o.gold_price_per_gram != null);
+      it.gold_price_per_gram = same ? same.gold_price_per_gram : (todayPrices[it.karat] || null);
+    }
     if (!pieceId && invoice.type === 'buyRetail') {
       // a purchase from a person is scrap: it goes to the «كسر NN» bulk stock like the original lines,
       // not to a nameless piece (بشار 2026-11-24 — barcode 001297 had no history and no source)
