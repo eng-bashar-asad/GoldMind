@@ -29,3 +29,14 @@ test('statement: newest first, running balance, edit a trader voucher', async ({
   await rows.nth(1).click();
   await expect(page.locator('#sb-sh-body a')).toHaveAttribute('href', /invoice-print-ar\.html\?id=i1/);
 });
+
+// بشار 2026-11-30: «سند تاجر 95.58» on 23/11 was the gold coming back when a give-out voucher was deleted;
+// clicking it said «لا يوجد سند». A trader row whose voucher no longer exists is not clickable.
+test('statement: a row from a deleted trader voucher is not clickable', async ({ page }) => {
+  await install(page, { db: base, rpc: { scrap_box_statement: () => ({ body: [
+    { kind: 'trader', ref_id: 'gone', at: '2026-11-23T16:22:00Z', grams: 95.58, title: 'إرجاع للصندوق — سند تاجر محذوف', sub: '', trader_id: null, source: null, karat: 21, editable: null }] }) } });
+  await page.goto('/scrap-box-ar.html?box=' + encodeURIComponent('كسر 21'));
+  const row = page.locator('#sb-list .sb-row');
+  await expect(row).toContainText('سند تاجر محذوف');
+  expect(await row.evaluate(el => el.tagName)).not.toBe('BUTTON');
+});

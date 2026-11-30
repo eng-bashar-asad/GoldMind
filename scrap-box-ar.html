@@ -148,7 +148,8 @@ function sbRender() {
     const i = SB.rows.indexOf(r);
     const d = new Date(r.at).toLocaleDateString('en-GB', { timeZone: 'Asia/Dubai' });
     const tag = r.editable && SB.canEdit ? '<span class="sb-tag"><span class="material-symbols-outlined" style="font-size:12px">edit</span>قابل للتعديل</span>' : '';
-    const clickable = r.kind !== 'opening' && r.kind !== 'other' && r.kind !== 'lot';
+    // a trader row whose voucher was deleted has nothing to open
+    const clickable = r.kind !== 'opening' && r.kind !== 'other' && r.kind !== 'lot' && !(r.kind === 'trader' && !r.source);
     const inner = `<span class="min-w-0"><span class="t block truncate">${gmEscapeHtml(r.title || '')}${tag}</span><span class="s block truncate">${d}${r.sub ? ' · ' + gmEscapeHtml(r.sub) : ''}</span></span>
       <span class="g sb-num ${r.grams > 0 ? 'sb-in' : 'sb-out'}">${r.grams > 0 ? '+' : '−'}${w3(Math.abs(r.grams))} غ</span>
       <span class="b sb-num">الرصيد ${w3(r.bal)}</span>`;
