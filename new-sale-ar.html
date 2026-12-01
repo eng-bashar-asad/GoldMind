@@ -1015,7 +1015,7 @@
         stockLotsCache = lots || [];
 
         if (error || stockLotsCache.length === 0) {
-            select.innerHTML = '<option value="">لا يوجد رصيد بهذا العيار</option>';
+            select.innerHTML = '<option value="">لا يوجد رصيد — يُباع وزناً وتُضاف الباركودات لاحقاً</option>';
             return;
         }
 
@@ -1069,8 +1069,24 @@
 
         const lot = stockLotsCache.find(l => l.id === lotId);
         if (!lot) {
-            errEl.textContent = 'فضلاً اختر دفعة (لوت) أولاً.';
-            errEl.classList.remove('hidden');
+            // no lot (بشار 2026-12-01): sell the weight now; the barcoded pieces are put on this invoice later
+            // (edit the invoice → remove this line → scan the pieces). Nothing leaves the stock until then.
+            const k = parseInt(document.getElementById('stock-karat').value, 10);
+            if (!grossWeight || grossWeight <= 0 || !(price > 0) || !k) {
+                errEl.textContent = 'فضلاً أدخل الوزن والسعر بشكل صحيح.';
+                errEl.classList.remove('hidden');
+                return;
+            }
+            if (!confirm('لا توجد دفعة مختارة.\nبيع ' + grossWeight + ' غ عيار ' + k + ' وزناً الآن، وإضافة الباركودات لاحقاً من «تعديل الفاتورة»؟\n(القطع تبقى في المخزن حتى تُضاف للفاتورة)')) return;
+            cart.push({
+                cartId: ++cartCounter, mode: 'manual', karat: k, weight: grossWeight,
+                accountingWeight: accountingWeight > 0 ? accountingWeight : grossWeight, ...gmPriced(price),
+                description: (document.getElementById('stock-desc').value.trim() || ('ذهب عيار ' + k)) + ' — بانتظار الباركود',
+                pendingBarcodes: true
+            });
+            ['stock-desc', 'stock-gross-weight', 'stock-accounting-weight', 'stock-price'].forEach(id => { document.getElementById(id).value = ''; });
+            stockAccountingWeightTouched = false;
+            renderCart();
             return;
         }
         if (!grossWeight || grossWeight <= 0 || !accountingWeight || accountingWeight <= 0 || !price || price <= 0) {
