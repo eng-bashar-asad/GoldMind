@@ -26,6 +26,6 @@ test('weight sold without a lot goes out as a pending line, nothing taken from s
   await expect.poll(() => page.evaluate(() => cart.length)).toBe(1);
   const item = await page.evaluate(() => cart[0]);
   expect(item).toMatchObject({ mode: 'manual', karat: 18, weight: 130.07, accountingWeight: 130.07, pendingBarcodes: true });
-  expect(item.description).toContain('بانتظار الباركود');
+  expect(item.description).toBe('طقم');
   expect(item.lotId).toBeUndefined();
 });

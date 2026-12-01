@@ -1081,7 +1081,8 @@
             cart.push({
                 cartId: ++cartCounter, mode: 'manual', karat: k, weight: grossWeight,
                 accountingWeight: accountingWeight > 0 ? accountingWeight : grossWeight, ...gmPriced(price),
-                description: (document.getElementById('stock-desc').value.trim() || ('ذهب عيار ' + k)) + ' — بانتظار الباركود',
+                // the customer's invoice shows the description only; «pending» is known from the line itself (no piece, no lot)
+                description: document.getElementById('stock-desc').value.trim() || ('ذهب عيار ' + k),
                 pendingBarcodes: true
             });
             ['stock-desc', 'stock-gross-weight', 'stock-accounting-weight', 'stock-price'].forEach(id => { document.getElementById(id).value = ''; });
@@ -2069,7 +2070,7 @@
         body.innerHTML = cart.map(item => { const loss = gmItemLoss(item); return `
             <tr class="${loss ? 'gm-loss-row' : ''}">
                 <td class="px-3 py-3">
-                    <div class="font-body-md">${gmEscapeHtml(item.description) || '—'}${item.mode === 'stock' ? ' <span class="text-[10px] text-secondary font-semibold">(من الرصيد)</span>' : ''}${item.mode === 'diamond' ? ' <span class="text-[10px] text-secondary font-semibold">(ماس)</span>' : ''}</div>
+                    <div class="font-body-md">${gmEscapeHtml(item.description) || '—'}${item.mode === 'stock' ? ' <span class="text-[10px] text-secondary font-semibold">(من الرصيد)</span>' : ''}${item.pendingBarcodes ? ' <span class="text-[10px] text-error font-semibold">(بانتظار الباركود)</span>' : ''}${item.mode === 'diamond' ? ' <span class="text-[10px] text-secondary font-semibold">(ماس)</span>' : ''}</div>
                     <div class="text-outline text-[10px] font-data-mono">${gmEscapeHtml(item.barcode || '')}</div>
                 </td>
                 <td class="px-2 py-3 text-center">${item.mode === 'diamond' ? (item.karat ? item.karat + 'K' : 'ماس') : item.karat + 'K'}</td>

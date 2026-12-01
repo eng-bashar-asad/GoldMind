@@ -153,6 +153,8 @@ function gmSetPaper(v) {
 </script>
 <div id="loading-state" class="py-20 text-center text-gray-500 text-sm">جارِ التحميل...</div>
 <div id="error-state" class="hidden py-20 text-center text-red-600 text-sm px-6"></div>
+<!-- screen only: a sale line sold by weight with no barcode yet (بشار 2026-12-01); never printed / shared -->
+<div class="no-print hidden max-w-md lg:max-w-3xl mx-auto mt-3 px-4" id="pending-barcode-banner"><div class="rounded-xl border border-amber-300 bg-amber-50 text-amber-900 px-4 py-3 text-[13px] font-semibold">في هذه الفاتورة سطر مباع وزناً بانتظار الباركود — اضغط «تعديل»، احذف السطر وامسح باركودات القطع (القطع ما زالت في المخزن حتى ذلك).</div></div>
 <div class="no-print hidden max-w-md lg:max-w-3xl mx-auto mt-3 px-4" id="cancelled-banner">
 <div class="bg-red-50 border border-red-200 text-red-700 rounded-lg p-3 text-sm text-center font-semibold">هذه الفاتورة ملغاة ولا تُحتسب في أي تقرير
 <div id="cancelled-cn" class="text-[12px] font-normal mt-1"></div>
@@ -624,6 +626,8 @@ function gmSetPaper(v) {
             }
         }
 
+        if (invoice.type === 'sale' && invoice.status !== 'cancelled' && (items || []).some(it => !it.piece_id && !it.gold_stock_lot_id && !it.diamond_piece_id && Number(it.weight_grams) > 0 && Number(it.line_total) > 0))
+            document.getElementById('pending-barcode-banner').classList.remove('hidden');
         if (invoice.status === 'cancelled') {
             document.getElementById('cancelled-banner').classList.remove('hidden');
             // its tax credit note (own CN number, dated the day it was cancelled)
