@@ -1085,9 +1085,16 @@
     // ---------- Bulk-lot photos (optional, multiple) ----------
     let bulkPhotoFiles = [];
     // each pick ADDS photos; each one has its own ✕ (بشار 2026-11-22 — add one more / drop a wrong one)
-    document.getElementById('bulk-photos-input').addEventListener('change', (e) => {
-        bulkPhotoFiles = bulkPhotoFiles.concat(Array.from(e.target.files || []));
+    // bytes are read and shrunk the moment the photo is picked (بشار 2026-12-01 «Failed to fetch»): on Android the
+    // picked file can stop being readable a few minutes later, and full camera photos were too heavy on a weak line
+    document.getElementById('bulk-photos-input').addEventListener('change', async (e) => {
+        const picked = Array.from(e.target.files || []);
         e.target.value = ''; // the same photo can be picked again after removing it
+        const ready = await Promise.all(picked.map(async f => {
+            const g = await gmShrinkPhoto(f, 1600, 0.82);
+            try { return g === f ? new File([await f.arrayBuffer()], f.name, { type: f.type }) : g; } catch (err) { return f; }
+        }));
+        bulkPhotoFiles = bulkPhotoFiles.concat(ready);
         renderBulkPhotos();
     });
     function gmRemoveBulkPhoto(i) { bulkPhotoFiles.splice(i, 1); renderBulkPhotos(); }
@@ -1525,9 +1532,13 @@
             const photoFile = bulkPhotoFiles[i];
             const ext = (photoFile.name.split('.').pop() || 'jpg').toLowerCase();
             const path = GOLDMIND_STORE_ID + '/purchase-' + purchaseRef + '-photo-' + (i + 1) + '-' + gmRandName() + '.' + ext;
-            const { error: photoUploadError } = await goldmindClient.storage
+            let { error: photoUploadError } = await goldmindClient.storage
                 .from('invoice-attachments').upload(path, photoFile, { upsert: true });
-            if (photoUploadError) { resetBtn(); showMessage('تعذّر رفع إحدى الصور: ' + photoUploadError.message, true); return; }
+            if (photoUploadError && /fetch|network/i.test(photoUploadError.message || '')) { // weak line: one more try
+                await new Promise(r => setTimeout(r, 1500));
+                ({ error: photoUploadError } = await goldmindClient.storage.from('invoice-attachments').upload(path, photoFile, { upsert: true }));
+            }
+            if (photoUploadError) { resetBtn(); showMessage('تعذّر رفع إحدى الصور: ' + (/fetch|network/i.test(photoUploadError.message || '') ? 'الاتصال بالإنترنت ضعيف أو انقطع — تأكد من الاتصال وأعد الحفظ، أو احذف الصورة وأعد اختيارها.' : photoUploadError.message), true); return; }
             const { data: photoUrlData } = goldmindClient.storage.from('invoice-attachments').getPublicUrl(path);
             if (photoUrlData) bulkPhotoUrls.push(photoUrlData.publicUrl);
         }
