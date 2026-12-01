@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict CFROP6cq5yWL0oHSf8puokzkAkSSzeHE7XkfTgsYyGop8TWebRQIxACm6BIYfoU
+\restrict hr7yvLm0JBJ7Y3TVR7AhFw4ThCr7WhXT4HleTcDvNi5Obtrh52CgaSObBqztGjn
 
 
 SET statement_timeout = 0;
@@ -114,6 +114,45 @@ begin
          format('عيار %s: %s غ', l.karat, l.weight_grams_remaining), l.id, l.karat || 'K'
   from gold_stock_lots l where l.store_id = sid and (l.weight_grams_remaining < 0 or coalesce(l.fabrication_pool_remaining, 0) < 0);
 end $$;
+
+
+--
+-- Name: adjust_scrap_box(uuid, text, numeric, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.adjust_scrap_box(p_store uuid, p_box text, p_weight numeric, p_note text DEFAULT NULL::text) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $_$
+declare cur numeric; diff numeric; take numeric; l record; v_note text;
+begin
+  if not has_permission('adjust_scrap_box', p_store) then
+      raise exception 'ليس لديك صلاحية تسوية وزن صندوق الكسر' using errcode = '42501';
+        end if;
+          if p_box is null or p_box !~ '^كسر [0-9]{1,2}$' then raise exception 'صندوق كسر غير معروف'; end if;
+            if p_weight is null or p_weight < 0 or p_weight > 1000000 then raise exception 'الوزن غير صحيح'; end if;
+              perform pg_advisory_xact_lock(hashtext('scrapbox:' || p_store || ':' || p_box));
+                select coalesce(sum(weight_grams_remaining), 0) into cur from gold_stock_lots where store_id = p_store and box_name = p_box;
+                  diff := round(p_weight - cur, 3);
+                    if abs(diff) < 0.0005 then return jsonb_build_object('before', round(cur, 3), 'after', round(cur, 3), 'diff', 0); end if;
+                      if diff < 0 then
+                          for l in select id, weight_grams_remaining from gold_stock_lots
+                                        where store_id = p_store and box_name = p_box and weight_grams_remaining > 0 order by created_at for update loop
+                                              exit when diff >= -0.0005;
+                                                    take := least(l.weight_grams_remaining, -diff);
+                                                          update gold_stock_lots set weight_grams_remaining = round(weight_grams_remaining - take, 3) where id = l.id;
+                                                                diff := round(diff + take, 3);
+                                                                    end loop;
+                                                                      else
+                                                                          update gold_stock_lots set weight_grams_remaining = round(weight_grams_remaining + diff, 3), weight_grams_total = round(weight_grams_total + diff, 3)
+                                                                               where id = (select id from gold_stock_lots where store_id = p_store and box_name = p_box order by created_at desc limit 1);
+                                                                                   if not found then raise exception 'لا توجد دفعات في هذا الصندوق لإضافة الوزن إليها'; end if;
+                                                                                     end if;
+                                                                                       v_note := 'تسوية وزن الصندوق على الوزن الفعلي ' || round(p_weight, 3) || ' غ' || coalesce(' — ' || nullif(trim(p_note), ''), '');
+                                                                                         update scrap_box_log set note = v_note
+                                                                                            where store_id = p_store and box_name = p_box and created_at = now() and scrap_box_log.note is null;
+                                                                                              return jsonb_build_object('before', round(cur, 3), 'after', round(p_weight, 3), 'diff', round(p_weight - cur, 3));
+                                                                                              end $_$;
 
 
 --
@@ -519,6 +558,103 @@ CREATE FUNCTION public.barcode_counter_store(p_store uuid) RETURNS uuid
 
 
 --
+-- Name: bisan_demo_daily(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.bisan_demo_daily() RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare
+  S constant uuid := '481681c1-bbd2-4d3f-98a7-0362ac0da632';   -- مجوهرات بيسان
+    U constant uuid := '92164ef6-df33-43d1-a5a7-d66199974ec5';   -- its owner
+      day date := (now() at time zone 'Asia/Dubai')::date - 1;      -- the day that just ended
+        minute int := 600;                                            -- 10:00, moves forward with each event
+          p24 numeric; p record; cu record; pr numeric; meth text; body jsonb; tr uuid; items jsonb := '[]'::jsonb;
+            n_sales int := 3 + floor(random()::numeric * 4)::int; sold int := 0; restocked int := 0; k int; w numeric; i int;
+              types text[] := array['خاتم','حلق','سلسال','إسوارة','محبس','عقد'];
+                boxes text[] := array['الخواتم','الحلق','السلاسل','الأساور','الخواتم','السلاسل'];
+                  wmin numeric[] := array[2.5, 2.2, 4, 6, 3.5, 14]; wmax numeric[] := array[6.5, 6, 11, 16, 7, 32];
+                    styles text[] := array['نقشة ورد','سادة لامع','مخرّم','مرصّع زركون','نقشة شامية','تصميم إيطالي','نقشة تركية','مطفي ولامع','حبات','موديل خليجي','فراشة','قلب','تاج','هلال','كلاسيك','ناعم'];
+                      photos text[] := array['1603561596973-8166e9e089d1','1653227907864-560dce4c252d','1783541507490-edb026e2a961','1602173574767-37ac01994b2a','1622398925373-3f91b1e275f5','1771734065116-61e16b353ded'];
+                        t int; descr text; done jsonb := '{}'::jsonb;
+                          next_at timestamptz;
+                          begin
+                            if not exists (select 1 from stores where id = S) then return jsonb_build_object('skipped', 'no demo store'); end if;
+                              if exists (select 1 from invoices where store_id = S and (created_at at time zone 'Asia/Dubai')::date = day) then
+                                  return jsonb_build_object('skipped', 'day already has activity', 'day', day);
+                                    end if;
+                                      perform set_config('request.jwt.claims', json_build_object('sub', U, 'role', 'authenticated')::text, true);
+                                        perform set_config('request.jwt.claim.sub', U::text, true);
+
+                                          -- 1) gold price: −0.6% … +0.8% on 24k, the other karats follow
+                                            select price_per_gram into p24 from gold_prices where store_id = S and karat = 24;
+                                              p24 := round(coalesce(p24, 470) * (1 + (random()::numeric * 1.4 - 0.6) / 100), 2);
+                                                insert into gold_prices (store_id, karat, price_per_gram, mode)
+                                                    select S, kk, round(p24 * kk / 24, 2), 'manual' from unnest(array[24, 22, 21, 18]) kk
+                                                        on conflict (store_id, karat) do update set price_per_gram = excluded.price_per_gram, updated_at = now();
+                                                          perform gm_demo_shift(S, (day + time '09:30') at time zone 'Asia/Dubai');
+
+                                                            -- 2) new delivery when the showcase runs low
+                                                              if (select count(*) from pieces where store_id = S and status = 'available') < 25 then
+                                                                  select id into tr from traders where store_id = S order by random()::numeric limit 1;
+                                                                      for i in 1..10 loop
+                                                                            t := 1 + floor(random()::numeric * array_length(types, 1))::int;
+                                                                                  k := case when random()::numeric < 0.55 then 21 else 18 end;
+                                                                                        w := round((wmin[t] + random()::numeric * (wmax[t] - wmin[t]))::numeric, 2);
+                                                                                              descr := types[t] || ' ' || styles[1 + floor(random()::numeric * array_length(styles, 1))::int] || ' ' || k || 'K · ' || to_char(day, 'MMDD') || i;
+                                                                                                    items := items || jsonb_build_object('kind', 'piece', 'karat', k, 'weight', w, 'acc_weight', w,
+                                                                                                            'fab_per_gram', 8 + floor(random()::numeric * 11)::int, 'description_ar', descr, 'box_name', boxes[t]);
+                                                                                                                end loop;
+                                                                                                                    perform trader_receive_stock(tr, items, 0, 'D-' || to_char(day, 'MMDD'), 'استلام تشكيلة جديدة');
+                                                                                                                        update pieces pc set photo_url = 'https://images.unsplash.com/photo-' || photos[1 + (array_position(types, split_part(pc.description_ar, ' ', 1)) - 1) % array_length(photos, 1)] || '?w=800&q=80&fm=jpg',
+                                                                                                                                   piece_type = split_part(pc.description_ar, ' ', 1)
+                                                                                                                                        where pc.store_id = S and pc.created_at = now() and pc.photo_url is null;
+                                                                                                                                            perform gm_demo_shift(S, (day + time '10:15') at time zone 'Asia/Dubai');
+                                                                                                                                                restocked := 10; minute := 660;
+                                                                                                                                                  end if;
+
+                                                                                                                                                    -- 3) sales through the real sale function
+                                                                                                                                                      for p in select id, barcode, karat, weight_grams, description_ar from pieces
+                                                                                                                                                                  where store_id = S and status = 'available' order by random()::numeric limit n_sales loop
+                                                                                                                                                                      select id, name into cu from customers where store_id = S order by random()::numeric limit 1;
+                                                                                                                                                                          pr := round(p.weight_grams * ((select price_per_gram from gold_prices where store_id = S and karat = p.karat) + case when p.karat = 18 then 42 else 34 end));
+                                                                                                                                                                              meth := (array['cash', 'cash', 'bank', 'mixed'])[1 + floor(random()::numeric * 4)::int];
+                                                                                                                                                                                  body := jsonb_build_object('store_id', S, 'client_ref', gen_random_uuid(), 'customer_id', cu.id, 'payment_method', meth, 'confirm_low_price', true,
+                                                                                                                                                                                        'items', jsonb_build_array(jsonb_build_object('mode', 'manual', 'piece_id', p.id, 'barcode', p.barcode, 'karat', p.karat, 'weight', p.weight_grams, 'price', pr, 'description', p.description_ar)));
+                                                                                                                                                                                            if meth = 'mixed' then body := body || jsonb_build_object('cash_paid', round(pr * 0.4), 'bank_paid', pr - round(pr * 0.4)); end if;
+                                                                                                                                                                                                perform post_sale_invoice(body);
+                                                                                                                                                                                                    minute := least(minute + 60 + floor(random()::numeric * 90)::int, 1290);
+                                                                                                                                                                                                        perform gm_demo_shift(S, (day + make_interval(mins => minute)) at time zone 'Asia/Dubai');
+                                                                                                                                                                                                            sold := sold + 1;
+                                                                                                                                                                                                              end loop;
+
+                                                                                                                                                                                                                -- 4) scrap bought from a customer (two days out of three)
+                                                                                                                                                                                                                  if random()::numeric < 0.67 then
+                                                                                                                                                                                                                      select id, name into cu from customers where store_id = S order by random()::numeric limit 1;
+                                                                                                                                                                                                                          k := case when random()::numeric < 0.6 then 21 else 18 end; w := round((3 + random()::numeric * 17)::numeric, 2);
+                                                                                                                                                                                                                              perform post_purchase_invoice(jsonb_build_object('store_id', S, 'client_ref', gen_random_uuid(), 'type', 'buyRetail', 'payment_method', 'cash',
+                                                                                                                                                                                                                                    'customer_id', cu.id, 'counterparty_name', cu.name, 'seller_id_type', 'emirates_id', 'seller_id_number', '784-19' || (70 + floor(random()::numeric * 30))::int || '-' || (1000000 + floor(random()::numeric * 8999999))::bigint || '-' || floor(random()::numeric * 10)::int,
+                                                                                                                                                                                                                                          'items', jsonb_build_array(jsonb_build_object('mode', 'bulk', 'karat', k, 'weight', w,
+                                                                                                                                                                                                                                                  'price', round(w * (select price_per_gram from gold_prices where store_id = S and karat = k) * (0.93 + random()::numeric * 0.04), 2),
+                                                                                                                                                                                                                                                          'description', 'كسر ' || k || ' — ' || (array['خاتم قديم', 'حلق مكسور', 'سلسال مقطوع', 'أساور قديمة'])[1 + floor(random()::numeric * 4)::int]))));
+                                                                                                                                                                                                                                                              minute := least(minute + 45, 1290);
+                                                                                                                                                                                                                                                                  perform gm_demo_shift(S, (day + make_interval(mins => minute)) at time zone 'Asia/Dubai');
+                                                                                                                                                                                                                                                                    end if;
+
+                                                                                                                                                                                                                                                                      -- 5) a small expense
+                                                                                                                                                                                                                                                                        if random()::numeric < 0.7 then
+                                                                                                                                                                                                                                                                            perform cash_voucher(jsonb_build_object('store_id', S, 'kind', 'out', 'party', 'expense',
+                                                                                                                                                                                                                                                                                  'category_id', (select id from expense_categories where store_id = S and name = (array['ضيافة', 'مواصلات', 'صيانة'])[1 + floor(random()::numeric * 3)::int]),
+                                                                                                                                                                                                                                                                                        'amount', 40 + floor(random()::numeric * 120)::int, 'notes', (array['قهوة وتمر للزبائن', 'توصيل طلبية', 'تصليح إضاءة الفترينة', 'ضيافة'])[1 + floor(random()::numeric * 4)::int]));
+                                                                                                                                                                                                                                                                                            perform gm_demo_shift(S, (day + time '21:30') at time zone 'Asia/Dubai');
+                                                                                                                                                                                                                                                                                              end if;
+
+                                                                                                                                                                                                                                                                                                return jsonb_build_object('day', day, 'sales', sold, 'new_pieces', restocked, 'gold_24k', p24);
+                                                                                                                                                                                                                                                                                                end $$;
+
+
+--
 -- Name: branch_billing(uuid); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -587,6 +723,35 @@ CREATE FUNCTION public.cancel_branch_transfer(p_transfer uuid) RETURNS jsonb
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   update branch_transfers set status = case when got > 0 then 'received' else 'cancelled' end where id = tr.id;
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     return jsonb_build_object('returned', back, 'kept', got);
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     end $$;
+
+
+--
+-- Name: cancel_gold_loss(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.cancel_gold_loss(p_id uuid) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+                                                                                                                              declare r record; me uuid; cur text;
+                                                                                                                              begin
+                                                                                                                                select * into r from gold_loss_log where id = p_id;
+                                                                                                                                  if r.id is null or r.cancelled_at is not null then raise exception 'الحركة غير موجودة'; end if;
+                                                                                                                                    if not (has_permission('gold_loss', r.store_id) or (r.kind = 'scrap_sale' and has_permission('stock_transfers', r.store_id))) then
+                                                                                                                                        raise exception 'ليس لديك صلاحية' using errcode = '42501';
+                                                                                                                                          end if;
+                                                                                                                                            select id into me from staff where user_id = auth.uid() and store_id = r.store_id limit 1;
+                                                                                                                                              update gold_loss_log set cancelled_at = now(), cancelled_by = me where id = p_id;
+                                                                                                                                                if r.voucher_id is not null then
+                                                                                                                                                    delete from stock_voucher_lines where voucher_id = r.voucher_id and piece_id is null and barcode in ('تسوية خياس', 'بيع كسر');
+                                                                                                                                                        delete from stock_vouchers v where v.id = r.voucher_id and not exists (select 1 from stock_voucher_lines l where l.voucher_id = v.id);
+                                                                                                                                                          end if;
+                                                                                                                                                            if r.kind = 'scrap_sale' and r.cash_method = 'cash' and r.received_amount > 0 then
+                                                                                                                                                                select upper(coalesce(currency, 'AED')) into cur from stores where id = r.store_id;
+                                                                                                                                                                    insert into daily_cash_log (store_id, operation_type, direction, amount, currency, notes, created_by)
+                                                                                                                                                                          values (r.store_id, 'إلغاء بيع كسر', 'out', r.received_amount, cur, coalesce(r.notes, ''), me);
+                                                                                                                                                                            end if;
+                                                                                                                                                                            end $$;
 
 
 --
@@ -664,87 +829,88 @@ CREATE FUNCTION public.cash_voucher(p jsonb) RETURNS jsonb
     AS $$
 declare sid uuid := (p->>'store_id')::uuid; kind text := p->>'kind'; party text := p->>'party';
   pid uuid := nullif(p->>'party_id', '')::uuid; amt numeric := round(coalesce(nullif(p->>'amount', '')::numeric, 0), 2);
-  cur text := upper(coalesce(nullif(p->>'currency', ''), '')); rate numeric := nullif(p->>'fx_rate', '')::numeric;
-  method text := coalesce(nullif(p->>'method', ''), 'cash'); daily boolean := coalesce((p->>'daily')::boolean, true);
-  descr text := nullif(trim(p->>'notes'), ''); base_cur text; base_amt numeric; fx boolean; me uuid; cm uuid; c record; t record; cat record;
-  fxnote text := ''; note text; mid uuid; eid uuid;
-begin
-  if kind not in ('in', 'out') then raise exception 'نوع السند غير معروف'; end if;
-  if method not in ('cash', 'bank', 'card', 'none') or (method = 'none' and party = 'expense') then raise exception 'طريقة دفع غير معروفة'; end if;
-  if amt <= 0 then raise exception 'المبلغ يجب أن يكون أكبر من صفر'; end if;
-  if not is_store_member(sid) then raise exception 'ليس لديك صلاحية' using errcode = '42501'; end if;
-  select coalesce(nullif(upper(currency), ''), 'AED') into base_cur from stores where id = sid;
-  if cur = '' then cur := base_cur; end if;
-  fx := cur <> base_cur;
-  if fx then
-    if rate is null or rate <= 0 then raise exception 'أدخل سعر صرف % مقابل %', cur, base_cur; end if;
-    base_amt := round(amt / rate, 2);
-    fxnote := ' (' || trim(to_char(amt, 'FM999,999,999,990.00')) || ' ' || cur || ' بسعر ' || trim(to_char(rate, 'FM999,999,990.####')) || ')';
-  else
-    base_amt := amt;
-  end if;
-  select id into me from staff where user_id = auth.uid() and store_id = sid limit 1;
+    cur text := upper(coalesce(nullif(p->>'currency', ''), '')); rate numeric := nullif(p->>'fx_rate', '')::numeric;
+      method text := coalesce(nullif(p->>'method', ''), 'cash'); daily boolean := coalesce((p->>'daily')::boolean, true);
+        descr text := nullif(trim(p->>'notes'), ''); base_cur text; base_amt numeric; fx boolean; me uuid; cm uuid; c record; t record; cat record;
+          fxnote text := ''; note text; mid uuid; eid uuid;
+          begin
+            if kind not in ('in', 'out') then raise exception 'نوع السند غير معروف'; end if;
+              if method not in ('cash', 'bank', 'card', 'none') or (method = 'none' and party = 'expense') then raise exception 'طريقة دفع غير معروفة'; end if;
+                if amt <= 0 then raise exception 'المبلغ يجب أن يكون أكبر من صفر'; end if;
+                  if not is_store_member(sid) then raise exception 'ليس لديك صلاحية' using errcode = '42501'; end if;
+                    select coalesce(nullif(upper(currency), ''), 'AED') into base_cur from stores where id = sid;
+                      if cur = '' then cur := base_cur; end if;
+                        fx := cur <> base_cur;
+                          if fx then
+                              if rate is null or rate <= 0 then raise exception 'أدخل سعر صرف % مقابل %', cur, base_cur; end if;
+                                  base_amt := round(amt / rate, 2);
+                                      fxnote := ' (' || trim(to_char(amt, 'FM999,999,999,990.00')) || ' ' || cur || ' بسعر ' || trim(to_char(rate, 'FM999,999,990.####')) || ')';
+                                        else
+                                            base_amt := amt;
+                                              end if;
+                                                select id into me from staff where user_id = auth.uid() and store_id = sid limit 1;
 
-  if party = 'customer' then
-    select id, store_id, name into c from customers where id = pid and store_id in (select org_store_ids(sid));
-    if c is null then raise exception 'اختر الزبون'; end if;
-    if not (has_permission('edit_customers', sid) or has_permission('manage_daily_cashbox', sid)) then raise exception 'ليس لديك صلاحية سندات الزبائن' using errcode = '42501'; end if;
-    note := coalesce(descr, case when kind = 'in' then 'دفعة من العميل' else 'صرف للعميل' end) || fxnote;
-    if method <> 'none' then
-      insert into cash_movements (store_id, box, direction, amount, description, created_by, fx_amount, fx_currency)
-        values (sid, case when method in ('bank', 'card') then 'bank' else 'main' end, kind, base_amt,
-                case when kind = 'in' then 'دفعة من العميل ' else 'صرف للعميل ' end || c.name
-                  || case method when 'bank' then ' (تحويل/بطاقة)' when 'card' then ' (فيزا)' else '' end,
-                me, case when fx then amt end, case when fx then cur end) returning id into cm;
-      if daily then
-        perform gm_cash_daily_rows(sid, kind, method, amt, cur, case when kind = 'in' then 'دفعة من عميل' else 'صرف لعميل' end, c.name || ' — ' || note, me, cm);
-      end if;
-    else
-      note := note || ' (لا يدخل الصندوق اليومي)';
-    end if;
-    insert into customer_debts (store_id, customer_id, movement_type, cash_amount, gold_grams_24k, notes, source, created_by, cash_movement_id)
-      values (sid, c.id, case when kind = 'in' then 'debt_decrease' else 'debt_increase' end, base_amt, 0, note,
-              case when kind = 'in' then 'payment' else 'cash_out' end, me, cm);
+                                                  if party = 'customer' then
+                                                      select id, store_id, name into c from customers where id = pid and store_id in (select org_store_ids(sid));
+                                                          if c is null then raise exception 'اختر الزبون'; end if;
+                                                              if not (has_permission('edit_customers', sid) or has_permission('manage_daily_cashbox', sid)) then raise exception 'ليس لديك صلاحية سندات الزبائن' using errcode = '42501'; end if;
+                                                                  note := coalesce(descr, case when kind = 'in' then 'دفعة من العميل' else 'صرف للعميل' end) || fxnote;
+                                                                      if method <> 'none' then
+                                                                            insert into cash_movements (store_id, box, direction, amount, description, created_by, fx_amount, fx_currency)
+                                                                                    values (sid, case when method in ('bank', 'card') then 'bank' else 'main' end, kind, base_amt,
+                                                                                                    case when kind = 'in' then 'دفعة من العميل ' else 'صرف للعميل ' end || c.name
+                                                                                                                      || case method when 'bank' then ' (تحويل/بطاقة)' when 'card' then ' (فيزا)' else '' end,
+                                                                                                                                      me, case when fx then amt end, case when fx then cur end) returning id into cm;
+                                                                                                                                            if daily then
+                                                                                                                                                    perform gm_cash_daily_rows(sid, kind, method, amt, cur, case when kind = 'in' then 'دفعة من عميل' else 'صرف لعميل' end, c.name || ' — ' || note, me, cm);
+                                                                                                                                                          end if;
+                                                                                                                                                              else
+                                                                                                                                                                    note := note || ' (لا يدخل الصندوق اليومي)';
+                                                                                                                                                                        end if;
+                                                                                                                                                                            insert into customer_debts (store_id, customer_id, movement_type, cash_amount, gold_grams_24k, notes, source, created_by, cash_movement_id)
+                                                                                                                                                                                  values (sid, c.id, case when kind = 'in' then 'debt_decrease' else 'debt_increase' end, base_amt, 0, note,
+                                                                                                                                                                                                case when kind = 'in' then 'payment' else 'cash_out' end, me, cm);
 
-  elsif party = 'trader' then
-    select id, store_id, name into t from traders where id = pid and store_id in (select org_store_ids(sid));
-    if t is null then raise exception 'اختر التاجر'; end if;
-    if not has_permission('edit_traders', sid) then raise exception 'ليس لديك صلاحية تعديل حسابات التجار' using errcode = '42501'; end if;
-    note := coalesce(descr, case when kind = 'out' then 'صرف كاش للتاجر' else 'قبض كاش من التاجر' end) || fxnote
-            || case when method = 'none' then ' (لا يدخل الصندوق اليومي)' else '' end;
-    insert into trader_movements (store_id, trader_id, movement_type, weight_grams, karat, gold_24k_equivalent, fab_fee_amount, source, notes, created_by)
-      values (sid, t.id, case when kind = 'out' then 'debt_decrease' else 'debt_increase' end, 0, null, 0, base_amt,
-              case when kind = 'out' then 'cash_out' else 'cash_in' end, note, me) returning id into mid;
-    -- none (بشار 2026-11-18): settled outside the daily box/bank — only the trader's account changes
-    if method <> 'none' then
-      insert into cash_movements (store_id, box, direction, amount, description, created_by, trader_movement_id, fx_amount, fx_currency)
-        values (sid, case when method in ('bank', 'card') then 'bank' else 'main' end, kind, base_amt,
-                case when kind = 'out' then 'صرف كاش للتاجر ' else 'قبض كاش من التاجر ' end || t.name, me, mid,
-                case when fx then amt end, case when fx then cur end) returning id into cm;
-      if daily then
-        perform gm_cash_daily_rows(sid, kind, method, amt, cur, case when kind = 'out' then 'صرف كاش لتاجر' else 'قبض كاش من تاجر' end, t.name || ' — ' || note, me, cm);
-      end if;
-    end if;
+                                                                                                                                                                                                  elsif party = 'trader' then
+                                                                                                                                                                                                      select id, store_id, name into t from traders where id = pid and store_id in (select org_store_ids(sid));
+                                                                                                                                                                                                          if t is null then raise exception 'اختر التاجر'; end if;
+                                                                                                                                                                                                              if not has_permission('edit_traders', sid) then raise exception 'ليس لديك صلاحية تعديل حسابات التجار' using errcode = '42501'; end if;
+                                                                                                                                                                                                                  note := coalesce(descr, case when kind = 'out' then 'صرف كاش للتاجر' else 'قبض كاش من التاجر' end) || fxnote
+                                                                                                                                                                                                                              || case when method = 'none' then ' (لا يدخل الصندوق اليومي)' else '' end;
+                                                                                                                                                                                                                                  insert into trader_movements (store_id, trader_id, movement_type, weight_grams, karat, gold_24k_equivalent, fab_fee_amount, source, notes, created_by)
+                                                                                                                                                                                                                                        values (sid, t.id, case when kind = 'out' then 'debt_decrease' else 'debt_increase' end, 0, null, 0, base_amt,
+                                                                                                                                                                                                                                                      case when kind = 'out' then 'cash_out' else 'cash_in' end, note, me) returning id into mid;
+                                                                                                                                                                                                                                                          -- none (بشار 2026-11-18): settled outside the daily box/bank — only the trader's account changes
+                                                                                                                                                                                                                                                              if method <> 'none' then
+                                                                                                                                                                                                                                                                    insert into cash_movements (store_id, box, direction, amount, description, created_by, trader_movement_id, fx_amount, fx_currency)
+                                                                                                                                                                                                                                                                            values (sid, case when method in ('bank', 'card') then 'bank' else 'main' end, kind, base_amt,
+                                                                                                                                                                                                                                                                                            case when kind = 'out' then 'صرف كاش للتاجر ' else 'قبض كاش من التاجر ' end || t.name, me, mid,
+                                                                                                                                                                                                                                                                                                            case when fx then amt end, case when fx then cur end) returning id into cm;
+                                                                                                                                                                                                                                                                                                                  if daily then
+                                                                                                                                                                                                                                                                                                                          perform gm_cash_daily_rows(sid, kind, method, amt, cur, case when kind = 'out' then 'صرف كاش لتاجر' else 'قبض كاش من تاجر' end, t.name || ' — ' || note, me, cm);
+                                                                                                                                                                                                                                                                                                                                end if;
+                                                                                                                                                                                                                                                                                                                                    end if;
 
-  elsif party = 'expense' then
-    if kind <> 'out' then raise exception 'المصروف يكون سند صرف فقط'; end if;
-    if not gm_can_expense(sid) then raise exception 'ليس لديك صلاحية تسجيل المصاريف' using errcode = '42501'; end if;
-    select id, name into cat from expense_categories where id = nullif(p->>'category_id', '')::uuid and store_id = sid;
-    if cat is null then raise exception 'اختر نوع المصروف'; end if;
-    insert into expense_entries (store_id, category_id, amount, description, created_by)
-      values (sid, cat.id, base_amt, coalesce(descr, cat.name) || fxnote, me) returning id into eid;
-    insert into cash_movements (store_id, box, direction, amount, description, created_by, fx_amount, fx_currency)
-      values (sid, case when method in ('bank', 'card') then 'bank' else 'main' end, 'out', base_amt, 'مصروف ' || cat.name || coalesce(': ' || descr, '') || fxnote,
-              me, case when fx then amt end, case when fx then cur end) returning id into cm;
-    update expense_entries set cash_movement_id = cm where id = eid;
-    if daily then
-      perform gm_cash_daily_rows(sid, 'out', method, amt, cur, 'مصروف: ' || cat.name, coalesce(descr, '') || fxnote, me, cm);
-    end if;
-  else
-    raise exception 'اختر الطرف: زبون أو تاجر أو مصروف';
-  end if;
-  return jsonb_build_object('ok', true, 'cash_movement_id', cm, 'base_amount', base_amt, 'base_currency', base_cur);
-end $$;
+                                                                                                                                                                                                                                                                                                                                      elsif party = 'expense' then
+                                                                                                                                                                                                                                                                                                                                          if kind <> 'out' then raise exception 'المصروف يكون سند صرف فقط'; end if;
+                                                                                                                                                                                                                                                                                                                                              if not gm_can_expense(sid) then raise exception 'ليس لديك صلاحية تسجيل المصاريف' using errcode = '42501'; end if;
+                                                                                                                                                                                                                                                                                                                                                  select id, name into cat from expense_categories where id = nullif(p->>'category_id', '')::uuid and store_id = sid;
+                                                                                                                                                                                                                                                                                                                                                      if cat is null then raise exception 'اختر نوع المصروف'; end if;
+                                                                                                                                                                                                                                                                                                                                                          -- the paid currency lives in fx_amount / fx_currency (the expenses page edits it in that currency)
+                                                                                                                                                                                                                                                                                                                                                              insert into expense_entries (store_id, category_id, amount, description, created_by, fx_amount, fx_currency)
+                                                                                                                                                                                                                                                                                                                                                                    values (sid, cat.id, base_amt, coalesce(descr, cat.name), me, case when fx then amt end, case when fx then cur end) returning id into eid;
+                                                                                                                                                                                                                                                                                                                                                                        insert into cash_movements (store_id, box, direction, amount, description, created_by, fx_amount, fx_currency)
+                                                                                                                                                                                                                                                                                                                                                                              values (sid, case when method in ('bank', 'card') then 'bank' else 'main' end, 'out', base_amt, 'مصروف ' || cat.name || coalesce(': ' || descr, '') || fxnote,
+                                                                                                                                                                                                                                                                                                                                                                                            me, case when fx then amt end, case when fx then cur end) returning id into cm;
+                                                                                                                                                                                                                                                                                                                                                                                                update expense_entries set cash_movement_id = cm where id = eid;
+                                                                                                                                                                                                                                                                                                                                                                                                    if daily then
+                                                                                                                                                                                                                                                                                                                                                                                                          perform gm_cash_daily_rows(sid, 'out', method, amt, cur, 'مصروف: ' || cat.name, coalesce(descr, '') || fxnote, me, cm);
+                                                                                                                                                                                                                                                                                                                                                                                                              end if;
+                                                                                                                                                                                                                                                                                                                                                                                                                else
+                                                                                                                                                                                                                                                                                                                                                                                                                    raise exception 'اختر الطرف: زبون أو تاجر أو مصروف';
+                                                                                                                                                                                                                                                                                                                                                                                                                      end if;
+                                                                                                                                                                                                                                                                                                                                                                                                                        return jsonb_build_object('ok', true, 'cash_movement_id', cm, 'base_amount', base_amt, 'base_currency', base_cur);
+                                                                                                                                                                                                                                                                                                                                                                                                                        end $$;
 
 
 --
@@ -1967,6 +2133,29 @@ end $$;
 
 
 --
+-- Name: gm_demo_shift(uuid, timestamp with time zone); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gm_demo_shift(sid uuid, ts timestamp with time zone) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $_$
+declare t text;
+begin
+  foreach t in array array['cash_movements','customer_debts','daily_cash_log','piece_movements','trader_movements'] loop
+      execute format('update public.%I set created_at=$1, entered_at=$1 where store_id=$2 and created_at=now()', t) using ts, sid;
+        end loop;
+          foreach t in array array['customer_deposits','customers','customer_phones','expense_entries','gold_stock_lots','invoices','pieces','stock_vouchers','stock_parties','traders','piece_intake_batches','piece_lot_draws','trader_scrap_draws','audit_log'] loop
+              begin
+                    execute format('update public.%I set created_at=$1 where store_id=$2 and created_at=now()', t) using ts, sid;
+                        exception when undefined_column or undefined_table then null;
+                            end;
+                              end loop;
+                                update public.gold_prices set updated_at = ts where store_id = sid and updated_at = now();
+                                end $_$;
+
+
+--
 -- Name: gm_deposit_sale_to_daily(uuid, uuid); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -2280,6 +2469,23 @@ $$;
 
 
 --
+-- Name: gm_next_cn_number(uuid, timestamp with time zone); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gm_next_cn_number(p_store uuid, p_at timestamp with time zone) RETURNS text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+                declare y text := to_char(p_at at time zone 'Asia/Dubai', 'YYYY'); n int;
+                begin
+                  perform 1 from stores where id = p_store for update;
+                    select coalesce(max(nullif(split_part(cn_number, '-', 3), '')::int), 0) + 1 into n
+                        from invoice_credit_notes where store_id = p_store and cn_number like 'CN-' || y || '-%';
+                          return 'CN-' || y || '-' || lpad(n::text, 6, '0');
+                          end $$;
+
+
+--
 -- Name: gm_next_voucher_no(uuid, text); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -2333,6 +2539,22 @@ begin
   end if;
   return new;
 end $$;
+
+
+--
+-- Name: gm_party_balance(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gm_party_balance(p_party uuid) RETURNS TABLE(karat integer, gross numeric, acc numeric, making numeric)
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+                                                                                                                                                                                                                              select l.karat,
+                                                                                                                                                                                                                                       round(sum(case l.direction when 'out' then 1 else -1 end * coalesce(l.weight_grams, 0)), 3),
+                                                                                                                                                                                                                                                round(sum(case l.direction when 'out' then 1 else -1 end * coalesce(l.accounting_weight_grams, 0)), 3),
+                                                                                                                                                                                                                                                         round(sum(case l.direction when 'out' then 1 else -1 end * coalesce(l.accounting_weight_grams, 0) * coalesce(l.fab_per_gram, 0)), 2)
+                                                                                                                                                                                                                                                             from stock_voucher_lines l where l.party_id = p_party group by l.karat
+                                                                                                                                                                                                                                                             $$;
 
 
 --
@@ -2772,6 +2994,28 @@ CREATE FUNCTION public.gold_implied_usd_ounce(price_per_gram numeric, karat inte
   select case when currency_usd_peg(cur) is null or karat is null or karat <= 0 or price_per_gram is null then null
     else price_per_gram * 24.0 / karat * 31.1034768 / currency_usd_peg(cur) end
 $$;
+
+
+--
+-- Name: gold_loss_review_due(uuid, date); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gold_loss_review_due(p_store uuid, p_month date DEFAULT NULL::date) RETURNS TABLE(party_id uuid, name text, gold_24k numeric, making numeric, month date)
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+                                                                                                                                                                                                                                                             declare m date := coalesce(p_month, (date_trunc('month', (now() at time zone 'Asia/Dubai')) - interval '1 month')::date);
+                                                                                                                                                                                                                                                             begin
+                                                                                                                                                                                                                                                               if not has_permission('gold_loss', p_store) then return; end if;
+                                                                                                                                                                                                                                                                 return query
+                                                                                                                                                                                                                                                                     select p.id, p.name, round(sum(b.acc * b.karat / 24.0), 3), round(sum(b.making), 2), m
+                                                                                                                                                                                                                                                                           from stock_parties p cross join lateral gm_party_balance(p.id) b
+                                                                                                                                                                                                                                                                                where p.store_id = p_store and p.kind = 'intermediary'
+                                                                                                                                                                                                                                                                                       and not exists (select 1 from gold_loss_log g where g.party_id = p.id and g.month = m and g.cancelled_at is null)
+                                                                                                                                                                                                                                                                                              and not exists (select 1 from gold_loss_reviews v where v.party_id = p.id and v.month = m)
+                                                                                                                                                                                                                                                                                                   group by p.id, p.name
+                                                                                                                                                                                                                                                                                                       having abs(sum(b.acc * b.karat / 24.0)) > 0.0005 or abs(sum(b.making)) > 0.005;
+                                                                                                                                                                                                                                                                                                       end $$;
 
 
 --
@@ -4181,6 +4425,25 @@ end $$;
 
 
 --
+-- Name: postpone_intermediary_review(uuid, date); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.postpone_intermediary_review(p_party uuid, p_month date DEFAULT NULL::date) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      declare pt record; m date := coalesce(p_month, (date_trunc('month', (now() at time zone 'Asia/Dubai')) - interval '1 month')::date);
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      begin
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        select * into pt from stock_parties where id = p_party;
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          if pt.id is null then raise exception 'الوسيط غير موجود'; end if;
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            if not has_permission('gold_loss', pt.store_id) then raise exception 'ليس لديك صلاحية' using errcode = '42501'; end if;
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              insert into gold_loss_reviews (store_id, party_id, month, created_by)
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  values (pt.store_id, pt.id, m, (select id from staff where user_id = auth.uid() and store_id = pt.store_id limit 1))
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      on conflict (party_id, month) do nothing;
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      end $$;
+
+
+--
 -- Name: production_take(uuid, text, uuid); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -4442,6 +4705,49 @@ CREATE FUNCTION public.record_repair_gold(p jsonb) RETURNS uuid
                                                                                                                                                                                                                                                                      update expense_entries set amount = round(total_cost, 2), description = head || lines where id = eid;
                                                                                                                                                                                                                                                                        return eid;
                                                                                                                                                                                                                                                                        end $$;
+
+
+--
+-- Name: record_sale_gold_loss(uuid, numeric, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.record_sale_gold_loss(p_item uuid, p_grams numeric, p_notes text DEFAULT NULL::text) RETURNS uuid
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+                                                            declare it record; inv record; prev record; fabpg numeric := 0; gp numeric; mk numeric := 0; me uuid; nid uuid;
+                                                            begin
+                                                              select * into it from invoice_items where id = p_item;
+                                                                if it.id is null then raise exception 'سطر الفاتورة غير موجود'; end if;
+                                                                  select * into inv from invoices where id = it.invoice_id;
+                                                                    if inv.type <> 'sale' then raise exception 'الخياس يُسجَّل على فواتير البيع فقط'; end if;
+                                                                      if not (has_permission('create_invoice', inv.store_id) or has_permission('gold_loss', inv.store_id)) then
+                                                                          raise exception 'ليس لديك صلاحية' using errcode = '42501';
+                                                                            end if;
+                                                                              if p_grams is null or p_grams = 0 or abs(p_grams) > greatest(coalesce(it.weight_grams, 0), 1) * 2 then
+                                                                                  raise exception 'فرق الوزن غير صحيح';
+                                                                                    end if;
+                                                                                      if it.karat is null or it.karat < 1 or it.karat > 24 then raise exception 'عيار السطر غير معروف'; end if;
+                                                                                        gp := coalesce(it.gold_price_per_gram, (select price_per_gram from gold_prices where store_id = inv.store_id and karat = it.karat), 0);
+                                                                                          if it.piece_id is not null then select coalesce(cost_fabrication_per_gram, 0) into fabpg from pieces where id = it.piece_id; end if;
+                                                                                            -- the making paid on the lost grams is lost with them; a gain brings no making
+                                                                                              if p_grams > 0 then mk := round(p_grams * coalesce(fabpg, 0), 2); end if;
+                                                                                                select id into me from staff where user_id = auth.uid() and store_id = inv.store_id limit 1;
+                                                                                                  -- the line was already re-weighed before (an edited invoice): the new difference adds to that row
+                                                                                                    select * into prev from gold_loss_log where invoice_item_id = p_item and cancelled_at is null;
+                                                                                                      if prev.id is not null then
+                                                                                                          p_grams := round(prev.grams + p_grams, 3);
+                                                                                                              update gold_loss_log set cancelled_at = now(), cancelled_by = me where id = prev.id;
+                                                                                                                  if abs(p_grams) < 0.0005 then return prev.id; end if;
+                                                                                                                      mk := case when p_grams > 0 then round(p_grams * coalesce(fabpg, 0), 2) else 0 end;
+                                                                                                                        end if;
+                                                                                                                          insert into gold_loss_log (store_id, kind, invoice_id, invoice_item_id, piece_id, karat, grams, grams_24k,
+                                                                                                                                gold_price_per_gram, making_amount, value, notes, happened_at, created_by)
+                                                                                                                                    values (inv.store_id, 'sale', inv.id, it.id, it.piece_id, it.karat, round(p_grams, 3), round(p_grams * it.karat / 24.0, 3),
+                                                                                                                                          gp, mk, round(p_grams * gp + mk, 2), nullif(trim(p_notes), ''), inv.created_at, me)
+                                                                                                                                              returning id into nid;
+                                                                                                                                                return nid;
+                                                                                                                                                end $$;
 
 
 --
@@ -5038,52 +5344,58 @@ CREATE FUNCTION public.scrap_box_statement(p_store uuid, p_box text) RETURNS TAB
     LANGUAGE sql STABLE
     SET search_path TO 'public'
     AS $$
-  with l as (select * from scrap_box_log where store_id = p_store and box_name = p_box),
-  r as (
-    select l.id, l.created_at, l.grams, l.note, l.karat,
-           coalesce(l.ref_kind, x.k, 'other') k, coalesce(l.ref_id, x.rid) rid
-      from l left join lateral (
-        select 'trader' k, d.movement_id rid from trader_scrap_draws d where d.lot_id = l.lot_id and d.created_at = l.created_at
-        union all select 'piece', d.piece_id from piece_lot_draws d where d.lot_id = l.lot_id and d.created_at = l.created_at
-        union all select 'trader', m.id from trader_movements m where m.store_id = p_store and coalesce(m.entered_at, m.created_at) = l.created_at
-        union all select 'invoice', i.id from invoices i where i.store_id = p_store and i.created_at = l.created_at
-        union all select 'transfer', b.id from branch_transfers b where (b.from_store_id = p_store or b.to_store_id = p_store)
-                  and (b.created_at = l.created_at or b.received_at = l.created_at)
-        limit 1) x on l.ref_kind is null
-  ),
-  g as (
-    select k, rid, case when rid is null then id end solo, min(created_at) at, round(sum(grams), 3) grams,
-           max(note) note, max(karat) karat
-      from r group by k, rid, case when rid is null then id end
-    having abs(sum(grams)) > 0.0005
-  )
-  select g.k, g.rid,
-         coalesce(case g.k when 'trader' then m.created_at when 'invoice' then i.created_at end, g.at),
-         g.grams,
-         case g.k
-           when 'trader' then case m.source when 'settlement' then 'تسكير ذهب من التاجر' when 'scrap_given' then 'إخراج كسر للتاجر'
-                                when 'stock_received' then 'استلام من التاجر' when 'stock_given' then 'إخراج للتاجر' else 'سند تاجر' end
-                              || coalesce(' ' || t.name, '')
-           when 'invoice' then case i.type when 'buyRetail' then 'شراء كسر' when 'sale' then 'بيع' when 'return' then 'مرتجع مبيعات'
-                                when 'buyTrader' then 'شراء من تاجر' else 'فاتورة' end
-                              || coalesce(' — ' || nullif(coalesce(c.name, i.counterparty_name), ''), '')
-           when 'piece' then 'صنع قطعة ' || coalesce(p.barcode, '')
-           when 'transfer' then 'تحويل بين الفروع ' || coalesce(b.transfer_number, '')
-           when 'opening' then 'رصيد سابق'
-           when 'lot' then 'إدخال للصندوق'
-           else case when g.grams > 0 then 'إدخال للصندوق' else 'إخراج من الصندوق' end end,
-         case g.k when 'trader' then coalesce(m.voucher_no, '') when 'invoice' then i.invoice_number
-                  when 'piece' then p.description_ar else g.note end,
-         m.trader_id, m.source, g.karat,
-         (g.k = 'trader' and m.source in ('settlement', 'scrap_given', 'stock_received'))
-    from g
-    left join trader_movements m on g.k = 'trader' and m.id = g.rid
-    left join traders t on t.id = m.trader_id
-    left join invoices i on g.k = 'invoice' and i.id = g.rid
-    left join customers c on c.id = i.customer_id
-    left join pieces p on g.k = 'piece' and p.id = g.rid
-    left join branch_transfers b on g.k = 'transfer' and b.id = g.rid;
-$$;
+              with l as (select * from scrap_box_log where store_id = p_store and box_name = p_box),
+                r as (
+                    select l.id, l.created_at, l.grams, l.note, l.karat,
+                               coalesce(l.ref_kind, x.k, 'other') k, coalesce(l.ref_id, x.rid) rid
+                                     from l left join lateral (
+                                             select 'trader' k, d.movement_id rid from trader_scrap_draws d where d.lot_id = l.lot_id and d.created_at = l.created_at
+                                                     union all select 'piece', d.piece_id from piece_lot_draws d where d.lot_id = l.lot_id and d.created_at = l.created_at
+                                                             union all select 'trader', m.id from trader_movements m where m.store_id = p_store and coalesce(m.entered_at, m.created_at) = l.created_at
+                                                                     union all select 'invoice', i.id from invoices i where i.store_id = p_store and i.created_at = l.created_at
+                                                                             union all select 'transfer', b.id from branch_transfers b where (b.from_store_id = p_store or b.to_store_id = p_store)
+                                                                                               and (b.created_at = l.created_at or b.received_at = l.created_at)
+                                                                                                       -- a trader voucher deleted later: its draws are gone, but its gold came back to the same lot
+                                                                                                               -- with that voucher's id — the out and the return group together and cancel (بشار 2026-11-30)
+                                                                                                                       union all select 'trader', b2.ref_id from scrap_box_log b2
+                                                                                                                                          where b2.store_id = p_store and b2.lot_id = l.lot_id and b2.ref_kind = 'trader' and b2.created_at > l.created_at
+                                                                                                                                                               and round(b2.grams, 3) = -round(l.grams, 3)
+                                                                                                                                                                                    and not exists (select 1 from trader_movements mm where mm.id = b2.ref_id)
+                                                                                                                                                                                            limit 1) x on l.ref_kind is null
+                                                                                                                                                                                              ),
+                                                                                                                                                                                                g as (
+                                                                                                                                                                                                    select k, rid, case when rid is null then id end solo, min(created_at) at, round(sum(grams), 3) grams,
+                                                                                                                                                                                                               max(note) note, max(karat) karat
+                                                                                                                                                                                                                     from r group by k, rid, case when rid is null then id end
+                                                                                                                                                                                                                         having abs(sum(grams)) > 0.0005
+                                                                                                                                                                                                                           )
+                                                                                                                                                                                                                             select g.k, g.rid,
+                                                                                                                                                                                                                                      coalesce(case g.k when 'trader' then m.created_at when 'invoice' then i.created_at end, g.at),
+                                                                                                                                                                                                                                               g.grams,
+                                                                                                                                                                                                                                                        case g.k
+                                                                                                                                                                                                                                                                   when 'trader' then case when m.id is null then 'إرجاع للصندوق — سند تاجر محذوف' else case m.source when 'settlement' then 'تسكير ذهب من التاجر' when 'scrap_given' then 'إخراج كسر للتاجر'
+                                                                                                                                                                                                                                                                                                   when 'stock_received' then 'استلام من التاجر' when 'stock_given' then 'إخراج للتاجر' else 'سند تاجر' end
+                                                                                                                                                                                                                                                                                                                                 || coalesce(' ' || t.name, '') end
+                                                                                                                                                                                                                                                                                                                                            when 'invoice' then case i.type when 'buyRetail' then 'شراء كسر' when 'sale' then 'بيع' when 'return' then 'مرتجع مبيعات'
+                                                                                                                                                                                                                                                                                                                                                                            when 'buyTrader' then 'شراء من تاجر' else 'فاتورة' end
+                                                                                                                                                                                                                                                                                                                                                                                                          || coalesce(' — ' || nullif(coalesce(c.name, i.counterparty_name), ''), '')
+                                                                                                                                                                                                                                                                                                                                                                                                                     when 'piece' then 'صنع قطعة ' || coalesce(p.barcode, '')
+                                                                                                                                                                                                                                                                                                                                                                                                                                when 'transfer' then 'تحويل بين الفروع ' || coalesce(b.transfer_number, '')
+                                                                                                                                                                                                                                                                                                                                                                                                                                           when 'opening' then 'رصيد سابق'
+                                                                                                                                                                                                                                                                                                                                                                                                                                                      when 'lot' then 'إدخال للصندوق'
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                 else case when g.grams > 0 then 'إدخال للصندوق' else 'إخراج من الصندوق' end end,
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                          case g.k when 'trader' then coalesce(m.voucher_no, '') when 'invoice' then i.invoice_number
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            when 'piece' then p.description_ar else g.note end,
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     m.trader_id, m.source, g.karat,
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              (g.k = 'trader' and m.source in ('settlement', 'scrap_given', 'stock_received'))
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  from g
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      left join trader_movements m on g.k = 'trader' and m.id = g.rid
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          left join traders t on t.id = m.trader_id
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              left join invoices i on g.k = 'invoice' and i.id = g.rid
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  left join customers c on c.id = i.customer_id
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      left join pieces p on g.k = 'piece' and p.id = g.rid
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          left join branch_transfers b on g.k = 'transfer' and b.id = g.rid;
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          $$;
 
 
 --
@@ -5106,6 +5418,64 @@ begin
   return new;
 end;
 $$;
+
+
+--
+-- Name: sell_scrap_party(uuid, numeric, text, text, numeric); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.sell_scrap_party(p_party uuid, p_received numeric, p_method text DEFAULT 'cash'::text, p_notes text DEFAULT NULL::text, p_price24 numeric DEFAULT NULL::numeric) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare pt record; me uuid; vid uuid; num text; b record; g24 numeric := 0; mk numeric := 0; p24 numeric; cur text;
+        rec numeric := round(coalesce(p_received, 0), 2); prog numeric; nid uuid; meth text := coalesce(p_method, 'cash');
+        begin
+          select * into pt from stock_parties where id = p_party;
+            if pt.id is null or pt.kind <> 'scrap_sale' then raise exception 'وسيط بيع الكسر غير موجود'; end if;
+              if not has_permission('stock_transfers', pt.store_id) then raise exception 'ليس لديك صلاحية إخراج/إدخال البضاعة' using errcode = '42501'; end if;
+                if not (rec > 0) or rec > 100000000 then raise exception 'أدخل المبلغ المقبوض'; end if;
+                  if meth not in ('cash', 'none') then raise exception 'طريقة القبض غير صحيحة'; end if;
+                    if nullif(trim(p_notes), '') is null then raise exception 'اكتب لمن بِيع الكسر في الملاحظات'; end if;
+                      if exists (select 1 from stock_voucher_lines where party_id = p_party and piece_id is not null) then
+                          raise exception 'لدى هذا الوسيط قطع — وسيط بيع الكسر للكسر فقط';
+                            end if;
+                              select id into me from staff where user_id = auth.uid() and store_id = pt.store_id limit 1;
+                                select upper(coalesce(currency, 'AED')) into cur from stores where id = pt.store_id for update;
+                                  select price_per_gram into p24 from gold_prices where store_id = pt.store_id and karat = 24;
+                                    if p_price24 is not null then
+                                        if not (p_price24 > 0) or (p24 > 0 and (p_price24 > p24 * 3 or p_price24 < p24 / 3)) then raise exception 'سعر غرام 24 غير منطقي'; end if;
+                                            p24 := round(p_price24, 4);
+                                              end if;
+                                                if not (p24 > 0) then raise exception 'سعر الذهب عيار 24 غير محدد'; end if;
+                                                  select coalesce(sum(acc * karat / 24.0), 0), coalesce(sum(making), 0) into g24, mk from gm_party_balance(p_party);
+                                                    if not (g24 > 0.0005) then raise exception 'لا يوجد كسر لدى هذا الوسيط'; end if;
+                                                      prog := round(g24 * p24 + mk, 2);
+
+                                                        num := 'IN-' || lpad((select count(*) + 1 from stock_vouchers where store_id = pt.store_id and direction = 'in')::text, 5, '0');
+                                                          insert into stock_vouchers (store_id, party_id, direction, voucher_number, notes, created_by)
+                                                              values (pt.store_id, pt.id, 'in', num, 'بيع كسر — ' || trim(p_notes), me)
+                                                                  returning id into vid;
+                                                                    for b in select * from gm_party_balance(p_party) loop
+                                                                        if abs(b.acc) < 0.0005 and abs(b.gross) < 0.0005 and abs(b.making) < 0.005 then continue; end if;
+                                                                            insert into stock_voucher_lines (voucher_id, store_id, party_id, direction, piece_id, barcode, karat,
+                                                                                    weight_grams, accounting_weight_grams, fab_per_gram, cost_value)
+                                                                                          values (vid, pt.store_id, pt.id, 'in', null, 'بيع كسر', b.karat, b.gross, b.acc,
+                                                                                                  case when abs(b.acc) >= 0.0005 then b.making / b.acc else 0 end, 0);
+                                                                                                    end loop;
+
+                                                                                                      if meth = 'cash' then
+                                                                                                          insert into daily_cash_log (store_id, operation_type, direction, amount, currency, notes, created_by)
+                                                                                                                values (pt.store_id, 'بيع كسر', 'in', rec, cur, trim(p_notes) || ' — سند ' || num, me);
+                                                                                                                  end if;
+
+                                                                                                                    insert into gold_loss_log (store_id, kind, party_id, voucher_id, karat, grams, grams_24k, gold_price_per_gram,
+                                                                                                                          making_amount, value, received_amount, cash_method, notes, created_by)
+                                                                                                                              values (pt.store_id, 'scrap_sale', pt.id, vid, 24, round(g24, 3), round(g24, 3), p24,
+                                                                                                                                    round(mk, 2), prog - rec, rec, meth, trim(p_notes), me)
+                                                                                                                                        returning id into nid;
+                                                                                                                                          return jsonb_build_object('id', nid, 'voucher', num, 'voucher_id', vid, 'gold_24k', round(g24, 3), 'program', prog, 'received', rec, 'profit', rec - prog);
+                                                                                                                                          end $$;
 
 
 --
@@ -5368,6 +5738,62 @@ begin
     update trader_movements set created_at = new_ts where id = cm.trader_movement_id;
   end if;
 end $$;
+
+
+--
+-- Name: settle_intermediary_gold(uuid, date, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.settle_intermediary_gold(p_party uuid, p_month date DEFAULT NULL::date, p_notes text DEFAULT NULL::text) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+                                                                                                                                                                                                                                                                                                       declare pt record; me uuid; vid uuid; num text; b record; g24 numeric := 0; mk numeric := 0; p24 numeric; extra numeric := 0;
+                                                                                                                                                                                                                                                                                                               first_line uuid; nid uuid; m date := coalesce(p_month, (date_trunc('month', (now() at time zone 'Asia/Dubai')) - interval '1 month')::date);
+                                                                                                                                                                                                                                                                                                               begin
+                                                                                                                                                                                                                                                                                                                 select * into pt from stock_parties where id = p_party;
+                                                                                                                                                                                                                                                                                                                   if pt.id is null or pt.kind <> 'intermediary' then raise exception 'الوسيط غير موجود'; end if;
+                                                                                                                                                                                                                                                                                                                     if not has_permission('gold_loss', pt.store_id) then raise exception 'ليس لديك صلاحية تسوية الخياس' using errcode = '42501'; end if;
+                                                                                                                                                                                                                                                                                                                       if exists (select 1 from gold_loss_log where party_id = p_party and month = m and cancelled_at is null) then
+                                                                                                                                                                                                                                                                                                                           raise exception 'هذا الوسيط مُسوّى لهذا الشهر';
+                                                                                                                                                                                                                                                                                                                             end if;
+                                                                                                                                                                                                                                                                                                                               select id into me from staff where user_id = auth.uid() and store_id = pt.store_id limit 1;
+                                                                                                                                                                                                                                                                                                                                 perform 1 from stores where id = pt.store_id for update; -- serialize numbering
+                                                                                                                                                                                                                                                                                                                                   num := 'IN-' || lpad((select count(*) + 1 from stock_vouchers where store_id = pt.store_id and direction = 'in')::text, 5, '0');
+                                                                                                                                                                                                                                                                                                                                     insert into stock_vouchers (store_id, party_id, direction, voucher_number, notes, created_by)
+                                                                                                                                                                                                                                                                                                                                         values (pt.store_id, pt.id, 'in', num, 'تسوية خياس آخر الشهر' || coalesce(' — ' || nullif(trim(p_notes), ''), ''), me)
+                                                                                                                                                                                                                                                                                                                                             returning id into vid;
+                                                                                                                                                                                                                                                                                                                                               -- one «in» line per karat with exactly what is left (gross, accounting, making): the balance becomes zero
+                                                                                                                                                                                                                                                                                                                                                 for b in select * from gm_party_balance(p_party) loop
+                                                                                                                                                                                                                                                                                                                                                     g24 := g24 + b.acc * b.karat / 24.0; mk := mk + b.making;
+                                                                                                                                                                                                                                                                                                                                                         if abs(b.acc) < 0.0005 then extra := extra + b.making; if abs(b.gross) < 0.0005 then continue; end if; end if;
+                                                                                                                                                                                                                                                                                                                                                             insert into stock_voucher_lines (voucher_id, store_id, party_id, direction, piece_id, barcode, karat,
+                                                                                                                                                                                                                                                                                                                                                                     weight_grams, accounting_weight_grams, fab_per_gram, gold_price_per_gram, cost_value)
+                                                                                                                                                                                                                                                                                                                                                                           values (vid, pt.store_id, pt.id, 'in', null, 'تسوية خياس', b.karat, b.gross, b.acc,
+                                                                                                                                                                                                                                                                                                                                                                                   case when abs(b.acc) >= 0.0005 then b.making / b.acc else 0 end, null, 0)
+                                                                                                                                                                                                                                                                                                                                                                                         returning id into nid;
+                                                                                                                                                                                                                                                                                                                                                                                             if first_line is null and abs(b.acc) >= 0.0005 then first_line := nid; end if;
+                                                                                                                                                                                                                                                                                                                                                                                               end loop;
+                                                                                                                                                                                                                                                                                                                                                                                                 -- making left on a karat with no gold: carried on a gold line of the same voucher
+                                                                                                                                                                                                                                                                                                                                                                                                   if abs(extra) > 0.005 then
+                                                                                                                                                                                                                                                                                                                                                                                                       if first_line is null then
+                                                                                                                                                                                                                                                                                                                                                                                                             insert into stock_voucher_lines (voucher_id, store_id, party_id, direction, piece_id, barcode, karat, weight_grams, accounting_weight_grams, fab_per_gram, cost_value)
+                                                                                                                                                                                                                                                                                                                                                                                                                     values (vid, pt.store_id, pt.id, 'in', null, 'تسوية خياس', 24, 0, 1, extra, 0),
+                                                                                                                                                                                                                                                                                                                                                                                                                                    (vid, pt.store_id, pt.id, 'out', null, 'تسوية خياس', 24, 0, 1, 0, 0);
+                                                                                                                                                                                                                                                                                                                                                                                                                                        else
+                                                                                                                                                                                                                                                                                                                                                                                                                                              update stock_voucher_lines set fab_per_gram = fab_per_gram + extra / accounting_weight_grams where id = first_line;
+                                                                                                                                                                                                                                                                                                                                                                                                                                                  end if;
+                                                                                                                                                                                                                                                                                                                                                                                                                                                    end if;
+                                                                                                                                                                                                                                                                                                                                                                                                                                                      if abs(g24) < 0.0005 and abs(mk) < 0.005 then raise exception 'لا يوجد رصيد لدى هذا الوسيط'; end if;
+                                                                                                                                                                                                                                                                                                                                                                                                                                                        select price_per_gram into p24 from gold_prices where store_id = pt.store_id and karat = 24;
+                                                                                                                                                                                                                                                                                                                                                                                                                                                          insert into gold_loss_log (store_id, kind, party_id, voucher_id, month, karat, grams, grams_24k, gold_price_per_gram,
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                making_amount, value, notes, happened_at, created_by)
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                    values (pt.store_id, 'intermediary', pt.id, vid, m, 24, round(g24, 3), round(g24, 3), coalesce(p24, 0),
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                          round(mk, 2), round(g24 * coalesce(p24, 0) + mk, 2), nullif(trim(p_notes), ''),
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                least(now(), ((m + interval '1 month') at time zone 'Asia/Dubai') - interval '1 second'), me)
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    returning id into nid;
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      return jsonb_build_object('id', nid, 'voucher', num, 'gold_24k', round(g24, 3), 'making', round(mk, 2), 'value', round(g24 * coalesce(p24, 0) + mk, 2));
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      end $$;
 
 
 --
@@ -6318,6 +6744,37 @@ end $$;
 
 
 --
+-- Name: trg_invoice_credit_note(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.trg_invoice_credit_note() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+                          declare me uuid; cn record; today date := (now() at time zone 'Asia/Dubai')::date;
+                          begin
+                            if new.type <> 'sale' or new.status is not distinct from old.status then return new; end if;
+                              if new.status = 'cancelled' then
+                                  select id into me from staff where user_id = auth.uid() and store_id = new.store_id limit 1;
+                                      -- cancelled again on the day it was restored: the same credit note comes back, dated now
+                                          select * into cn from invoice_credit_notes
+                                               where invoice_id = new.id and voided_at is not null and (created_at at time zone 'Asia/Dubai')::date = today
+                                                    order by created_at desc limit 1;
+                                                        if cn.id is not null then
+                                                              update invoice_credit_notes set voided_at = null, created_at = now(), total_amount = coalesce(new.total_amount, 0), created_by = me where id = cn.id;
+                                                                  elsif not exists (select 1 from invoice_credit_notes where invoice_id = new.id and voided_at is null) then
+                                                                        insert into invoice_credit_notes (store_id, invoice_id, cn_number, total_amount, created_by)
+                                                                                values (new.store_id, new.id, gm_next_cn_number(new.store_id, now()), coalesce(new.total_amount, 0), me);
+                                                                                    end if;
+                                                                                      elsif old.status = 'cancelled' then
+                                                                                          -- restored: its credit note no longer stands
+                                                                                              update invoice_credit_notes set voided_at = now() where invoice_id = new.id and voided_at is null;
+                                                                                                end if;
+                                                                                                  return new;
+                                                                                                  end $$;
+
+
+--
 -- Name: trg_invoice_status_piece_log(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -6645,34 +7102,63 @@ CREATE FUNCTION public.update_expense_fx(p jsonb) RETURNS jsonb
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'public'
     AS $$
-declare e record; cat record; amt numeric := round(coalesce(nullif(p->>'amount', '')::numeric, 0), 2);
-        descr text := nullif(trim(p->>'description'), ''); cur text := upper(coalesce(nullif(p->>'currency', ''), ''));
-        rate numeric := nullif(p->>'fx_rate', '')::numeric; base_cur text; fx boolean; base_amt numeric; fxnote text := '';
-begin
-  select * into e from expense_entries where id = (p->>'id')::uuid;
-  if e is null then raise exception 'المصروف غير موجود'; end if;
-  if not gm_can_expense(e.store_id) or not is_store_member(e.store_id) then raise exception 'ليس لديك صلاحية تعديل المصاريف' using errcode = '42501'; end if;
-  if exists (select 1 from inventory_gifts where expense_entry_id = e.id) then raise exception 'هذا مصروف هدية — عدّله بإرجاع الهدية إلى المخزن'; end if;
-  select id, name into cat from expense_categories where id = (p->>'category_id')::uuid and store_id = e.store_id;
-  if cat is null then raise exception 'اختر نوع المصروف'; end if;
-  if amt <= 0 then raise exception 'المبلغ يجب أن يكون أكبر من صفر'; end if;
-  select coalesce(nullif(upper(currency), ''), 'AED') into base_cur from stores where id = e.store_id;
-  if cur = '' then cur := base_cur; end if;
-  fx := cur <> base_cur;
-  if fx then
-    if rate is null or rate <= 0 then raise exception 'أدخل سعر صرف % مقابل %', cur, base_cur; end if;
-    base_amt := round(amt / rate, 2);
-    fxnote := ' (' || trim(to_char(amt, 'FM999,999,999,990.##')) || ' ' || cur || ')';
-  else base_amt := amt; end if;
-  update expense_entries set category_id = cat.id, amount = base_amt, description = coalesce(descr, cat.name),
-         fx_amount = case when fx then amt end, fx_currency = case when fx then cur end where id = e.id;
-  if e.cash_movement_id is not null then
-    update cash_movements set amount = base_amt, description = 'مصروف ' || cat.name || coalesce(': ' || descr, '') || fxnote,
-           fx_amount = case when fx then amt end, fx_currency = case when fx then cur end where id = e.cash_movement_id;
-    update daily_cash_log set amount = amt, currency = cur, operation_type = 'مصروف: ' || cat.name, notes = descr where cash_movement_id = e.cash_movement_id;
-  end if;
-  return jsonb_build_object('ok', true);
-end $$;
+                                                                                                                                                                                                                                                                                                                                                                                                                        declare e record; cat record; amt numeric := round(coalesce(nullif(p->>'amount', '')::numeric, 0), 2);
+                                                                                                                                                                                                                                                                                                                                                                                                                                descr text := nullif(trim(p->>'description'), ''); cur text := upper(coalesce(nullif(p->>'currency', ''), ''));
+                                                                                                                                                                                                                                                                                                                                                                                                                                        rate numeric := nullif(p->>'fx_rate', '')::numeric; base_cur text; fx boolean; base_amt numeric; fxnote text := '';
+                                                                                                                                                                                                                                                                                                                                                                                                                                        begin
+                                                                                                                                                                                                                                                                                                                                                                                                                                          select * into e from expense_entries where id = (p->>'id')::uuid;
+                                                                                                                                                                                                                                                                                                                                                                                                                                            if e is null then raise exception 'المصروف غير موجود'; end if;
+                                                                                                                                                                                                                                                                                                                                                                                                                                              if not gm_can_expense(e.store_id) or not is_store_member(e.store_id) then raise exception 'ليس لديك صلاحية تعديل المصاريف' using errcode = '42501'; end if;
+                                                                                                                                                                                                                                                                                                                                                                                                                                                if exists (select 1 from inventory_gifts where expense_entry_id = e.id) then raise exception 'هذا مصروف هدية — عدّله بإرجاع الهدية إلى المخزن'; end if;
+                                                                                                                                                                                                                                                                                                                                                                                                                                                  select id, name into cat from expense_categories where id = (p->>'category_id')::uuid and store_id = e.store_id;
+                                                                                                                                                                                                                                                                                                                                                                                                                                                    if cat is null then raise exception 'اختر نوع المصروف'; end if;
+                                                                                                                                                                                                                                                                                                                                                                                                                                                      if amt <= 0 then raise exception 'المبلغ يجب أن يكون أكبر من صفر'; end if;
+                                                                                                                                                                                                                                                                                                                                                                                                                                                        select coalesce(nullif(upper(currency), ''), 'AED') into base_cur from stores where id = e.store_id;
+                                                                                                                                                                                                                                                                                                                                                                                                                                                          if cur = '' then cur := base_cur; end if;
+                                                                                                                                                                                                                                                                                                                                                                                                                                                            fx := cur <> base_cur;
+                                                                                                                                                                                                                                                                                                                                                                                                                                                              if fx then
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                  if rate is null or rate <= 0 then raise exception 'أدخل سعر صرف % مقابل %', cur, base_cur; end if;
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                      base_amt := round(amt / rate, 2);
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                          fxnote := ' (' || trim(to_char(amt, 'FM999,999,999,990.00')) || ' ' || cur || ' بسعر ' || trim(to_char(rate, 'FM999,999,990.####')) || ')';
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                            else base_amt := amt; end if;
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                              update expense_entries set category_id = cat.id, amount = base_amt, description = coalesce(descr, cat.name),
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       fx_amount = case when fx then amt end, fx_currency = case when fx then cur end where id = e.id;
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         if e.cash_movement_id is not null then
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             update cash_movements set amount = base_amt, description = 'مصروف ' || cat.name || coalesce(': ' || descr, '') || fxnote,
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        fx_amount = case when fx then amt end, fx_currency = case when fx then cur end where id = e.cash_movement_id;
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            update daily_cash_log set amount = amt, currency = cur where cash_movement_id = e.cash_movement_id;
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                -- a card payment has a second «فيزا / تحويل بنكي» row: it keeps its own label
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    update daily_cash_log set operation_type = case when operation_type like '% — فيزا' then 'مصروف: ' || cat.name || ' — فيزا' else 'مصروف: ' || cat.name end,
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               notes = coalesce(descr, '') || fxnote
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    where cash_movement_id = e.cash_movement_id and direction = 'out';
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      end if;
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        return jsonb_build_object('ok', true);
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        end $$;
+
+
+--
+-- Name: update_gold_loss(uuid, numeric, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.update_gold_loss(p_id uuid, p_grams numeric, p_notes text DEFAULT NULL::text) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+                                                                                                                                                declare r record; me uuid; mk numeric;
+                                                                                                                                                begin
+                                                                                                                                                  select * into r from gold_loss_log where id = p_id;
+                                                                                                                                                    if r.id is null or r.cancelled_at is not null then raise exception 'الحركة غير موجودة'; end if;
+                                                                                                                                                      if not has_permission('gold_loss', r.store_id) then raise exception 'ليس لديك صلاحية تعديل الخياس' using errcode = '42501'; end if;
+                                                                                                                                                        if r.kind <> 'sale' then raise exception 'تسوية الوسيط لا تُعدَّل — ألغها وأعد التسوية'; end if;
+                                                                                                                                                          if p_grams is null or p_grams = 0 then raise exception 'الوزن غير صحيح'; end if;
+                                                                                                                                                            select id into me from staff where user_id = auth.uid() and store_id = r.store_id limit 1;
+                                                                                                                                                              mk := case when p_grams > 0 and r.grams > 0 then round(r.making_amount * p_grams / r.grams, 2)
+                                                                                                                                                                           when p_grams > 0 then round(p_grams * coalesce((select cost_fabrication_per_gram from pieces where id = r.piece_id), 0), 2)
+                                                                                                                                                                                        else 0 end;
+                                                                                                                                                                                          update gold_loss_log set grams = round(p_grams, 3), grams_24k = round(p_grams * karat / 24.0, 3), making_amount = mk,
+                                                                                                                                                                                                   value = round(p_grams * gold_price_per_gram + mk, 2), notes = nullif(trim(p_notes), ''), edited_at = now(), edited_by = me
+                                                                                                                                                                                                      where id = p_id;
+                                                                                                                                                                                                      end $$;
 
 
 SET default_tablespace = '';
@@ -7197,6 +7683,55 @@ CREATE TABLE public.gift_cost_adjust_20261006 (
 
 
 --
+-- Name: gold_loss_log; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.gold_loss_log (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    store_id uuid NOT NULL,
+    kind text NOT NULL,
+    invoice_id uuid,
+    invoice_item_id uuid,
+    piece_id uuid,
+    party_id uuid,
+    voucher_id uuid,
+    month date,
+    karat integer NOT NULL,
+    grams numeric NOT NULL,
+    grams_24k numeric NOT NULL,
+    gold_price_per_gram numeric DEFAULT 0 NOT NULL,
+    making_amount numeric DEFAULT 0 NOT NULL,
+    value numeric NOT NULL,
+    notes text,
+    happened_at timestamp with time zone DEFAULT now() NOT NULL,
+    created_by uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    edited_at timestamp with time zone,
+    edited_by uuid,
+    cancelled_at timestamp with time zone,
+    cancelled_by uuid,
+    received_amount numeric,
+    cash_method text,
+    CONSTRAINT gold_loss_log_kind_check CHECK ((kind = ANY (ARRAY['sale'::text, 'intermediary'::text, 'scrap_sale'::text])))
+);
+
+
+--
+-- Name: gold_loss_reviews; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.gold_loss_reviews (
+    store_id uuid NOT NULL,
+    party_id uuid NOT NULL,
+    month date NOT NULL,
+    decision text DEFAULT 'postponed'::text NOT NULL,
+    created_by uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT gold_loss_reviews_decision_check CHECK ((decision = 'postponed'::text))
+);
+
+
+--
 -- Name: gold_prices; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -7378,6 +7913,22 @@ CREATE TABLE public.inventory_gifts (
 );
 
 ALTER TABLE ONLY public.inventory_gifts FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: invoice_credit_notes; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.invoice_credit_notes (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    store_id uuid NOT NULL,
+    invoice_id uuid NOT NULL,
+    cn_number text NOT NULL,
+    total_amount numeric NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    created_by uuid,
+    voided_at timestamp with time zone
+);
 
 
 --
@@ -8040,7 +8591,7 @@ CREATE TABLE public.stock_parties (
     kind text NOT NULL,
     notes text,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT stock_parties_kind_check CHECK ((kind = ANY (ARRAY['intermediary'::text, 'gift'::text])))
+    CONSTRAINT stock_parties_kind_check CHECK ((kind = ANY (ARRAY['intermediary'::text, 'gift'::text, 'scrap_sale'::text])))
 );
 
 ALTER TABLE ONLY public.stock_parties FORCE ROW LEVEL SECURITY;
@@ -8668,6 +9219,22 @@ ALTER TABLE ONLY public.fx_rates_daily
 
 
 --
+-- Name: gold_loss_log gold_loss_log_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.gold_loss_log
+    ADD CONSTRAINT gold_loss_log_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: gold_loss_reviews gold_loss_reviews_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.gold_loss_reviews
+    ADD CONSTRAINT gold_loss_reviews_pkey PRIMARY KEY (party_id, month);
+
+
+--
 -- Name: gold_prices gold_prices_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -8737,6 +9304,14 @@ ALTER TABLE ONLY public.inventory_counts
 
 ALTER TABLE ONLY public.inventory_gifts
     ADD CONSTRAINT inventory_gifts_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: invoice_credit_notes invoice_credit_notes_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.invoice_credit_notes
+    ADD CONSTRAINT invoice_credit_notes_pkey PRIMARY KEY (id);
 
 
 --
@@ -9472,6 +10047,27 @@ CREATE INDEX fiscal_year_closures_closed_by_fk_idx ON public.fiscal_year_closure
 
 
 --
+-- Name: gold_loss_log_one_per_item; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX gold_loss_log_one_per_item ON public.gold_loss_log USING btree (invoice_item_id) WHERE ((cancelled_at IS NULL) AND (invoice_item_id IS NOT NULL));
+
+
+--
+-- Name: gold_loss_log_one_per_party_month; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX gold_loss_log_one_per_party_month ON public.gold_loss_log USING btree (party_id, month) WHERE ((cancelled_at IS NULL) AND (kind = 'intermediary'::text));
+
+
+--
+-- Name: gold_loss_log_store_time; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX gold_loss_log_store_time ON public.gold_loss_log USING btree (store_id, happened_at);
+
+
+--
 -- Name: gold_stock_lots_created_by_fk_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -9707,6 +10303,20 @@ CREATE INDEX inventory_gifts_piece_id_fk_idx ON public.inventory_gifts USING btr
 --
 
 CREATE INDEX inventory_gifts_store_idx ON public.inventory_gifts USING btree (store_id, created_at DESC);
+
+
+--
+-- Name: invoice_credit_notes_invoice; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX invoice_credit_notes_invoice ON public.invoice_credit_notes USING btree (invoice_id);
+
+
+--
+-- Name: invoice_credit_notes_number; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX invoice_credit_notes_number ON public.invoice_credit_notes USING btree (store_id, cn_number);
 
 
 --
@@ -10473,6 +11083,13 @@ CREATE TRIGGER trg_invoice_bank_part_sync AFTER UPDATE ON public.invoices FOR EA
 
 
 --
+-- Name: invoices trg_invoice_credit_note; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_invoice_credit_note AFTER UPDATE OF status ON public.invoices FOR EACH ROW EXECUTE FUNCTION public.trg_invoice_credit_note();
+
+
+--
 -- Name: customer_debts trg_invoice_edit_debt_to_daily; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -11076,6 +11693,70 @@ ALTER TABLE ONLY public.fiscal_year_closures
 
 
 --
+-- Name: gold_loss_log gold_loss_log_invoice_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.gold_loss_log
+    ADD CONSTRAINT gold_loss_log_invoice_id_fkey FOREIGN KEY (invoice_id) REFERENCES public.invoices(id) ON DELETE SET NULL;
+
+
+--
+-- Name: gold_loss_log gold_loss_log_invoice_item_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.gold_loss_log
+    ADD CONSTRAINT gold_loss_log_invoice_item_id_fkey FOREIGN KEY (invoice_item_id) REFERENCES public.invoice_items(id) ON DELETE SET NULL;
+
+
+--
+-- Name: gold_loss_log gold_loss_log_party_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.gold_loss_log
+    ADD CONSTRAINT gold_loss_log_party_id_fkey FOREIGN KEY (party_id) REFERENCES public.stock_parties(id) ON DELETE SET NULL;
+
+
+--
+-- Name: gold_loss_log gold_loss_log_piece_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.gold_loss_log
+    ADD CONSTRAINT gold_loss_log_piece_id_fkey FOREIGN KEY (piece_id) REFERENCES public.pieces(id) ON DELETE SET NULL;
+
+
+--
+-- Name: gold_loss_log gold_loss_log_store_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.gold_loss_log
+    ADD CONSTRAINT gold_loss_log_store_id_fkey FOREIGN KEY (store_id) REFERENCES public.stores(id) ON DELETE CASCADE;
+
+
+--
+-- Name: gold_loss_log gold_loss_log_voucher_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.gold_loss_log
+    ADD CONSTRAINT gold_loss_log_voucher_id_fkey FOREIGN KEY (voucher_id) REFERENCES public.stock_vouchers(id) ON DELETE SET NULL;
+
+
+--
+-- Name: gold_loss_reviews gold_loss_reviews_party_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.gold_loss_reviews
+    ADD CONSTRAINT gold_loss_reviews_party_id_fkey FOREIGN KEY (party_id) REFERENCES public.stock_parties(id) ON DELETE CASCADE;
+
+
+--
+-- Name: gold_loss_reviews gold_loss_reviews_store_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.gold_loss_reviews
+    ADD CONSTRAINT gold_loss_reviews_store_id_fkey FOREIGN KEY (store_id) REFERENCES public.stores(id) ON DELETE CASCADE;
+
+
+--
 -- Name: gold_prices gold_prices_store_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -11241,6 +11922,22 @@ ALTER TABLE ONLY public.inventory_gifts
 
 ALTER TABLE ONLY public.inventory_gifts
     ADD CONSTRAINT inventory_gifts_store_id_fkey FOREIGN KEY (store_id) REFERENCES public.stores(id) ON DELETE CASCADE;
+
+
+--
+-- Name: invoice_credit_notes invoice_credit_notes_invoice_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.invoice_credit_notes
+    ADD CONSTRAINT invoice_credit_notes_invoice_id_fkey FOREIGN KEY (invoice_id) REFERENCES public.invoices(id) ON DELETE CASCADE;
+
+
+--
+-- Name: invoice_credit_notes invoice_credit_notes_store_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.invoice_credit_notes
+    ADD CONSTRAINT invoice_credit_notes_store_id_fkey FOREIGN KEY (store_id) REFERENCES public.stores(id) ON DELETE CASCADE;
 
 
 --
@@ -12367,6 +13064,32 @@ CREATE POLICY gifts_select ON public.inventory_gifts FOR SELECT USING ((public.h
 
 
 --
+-- Name: gold_loss_log; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.gold_loss_log ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: gold_loss_log gold_loss_log_read; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY gold_loss_log_read ON public.gold_loss_log FOR SELECT TO authenticated USING ((public.has_permission('gold_loss'::text, store_id) OR public.has_permission('view_reports'::text, store_id)));
+
+
+--
+-- Name: gold_loss_reviews; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.gold_loss_reviews ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: gold_loss_reviews gold_loss_reviews_read; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY gold_loss_reviews_read ON public.gold_loss_reviews FOR SELECT TO authenticated USING (public.has_permission('gold_loss'::text, store_id));
+
+
+--
 -- Name: gold_prices; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -12539,6 +13262,19 @@ CREATE POLICY inventory_counts_store_access ON public.inventory_counts USING (pu
 --
 
 ALTER TABLE public.inventory_gifts ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: invoice_credit_notes; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.invoice_credit_notes ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: invoice_credit_notes invoice_credit_notes_select; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY invoice_credit_notes_select ON public.invoice_credit_notes FOR SELECT TO authenticated USING (public.is_store_member(store_id));
+
 
 --
 -- Name: invoice_items; Type: ROW SECURITY; Schema: public; Owner: -
@@ -13422,6 +14158,15 @@ GRANT ALL ON FUNCTION public.accounting_health_check(sid uuid) TO service_role;
 
 
 --
+-- Name: FUNCTION adjust_scrap_box(p_store uuid, p_box text, p_weight numeric, p_note text); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.adjust_scrap_box(p_store uuid, p_box text, p_weight numeric, p_note text) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.adjust_scrap_box(p_store uuid, p_box text, p_weight numeric, p_note text) TO authenticated;
+GRANT ALL ON FUNCTION public.adjust_scrap_box(p_store uuid, p_box text, p_weight numeric, p_note text) TO service_role;
+
+
+--
 -- Name: FUNCTION admin_create_store(company_name text, owner_email text); Type: ACL; Schema: public; Owner: -
 --
 
@@ -13557,6 +14302,14 @@ GRANT ALL ON FUNCTION public.barcode_counter_store(p_store uuid) TO service_role
 
 
 --
+-- Name: FUNCTION bisan_demo_daily(); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.bisan_demo_daily() FROM PUBLIC;
+GRANT ALL ON FUNCTION public.bisan_demo_daily() TO service_role;
+
+
+--
 -- Name: FUNCTION branch_billing(p_store uuid); Type: ACL; Schema: public; Owner: -
 --
 
@@ -13572,6 +14325,15 @@ GRANT ALL ON FUNCTION public.branch_billing(p_store uuid) TO service_role;
 REVOKE ALL ON FUNCTION public.cancel_branch_transfer(p_transfer uuid) FROM PUBLIC;
 GRANT ALL ON FUNCTION public.cancel_branch_transfer(p_transfer uuid) TO authenticated;
 GRANT ALL ON FUNCTION public.cancel_branch_transfer(p_transfer uuid) TO service_role;
+
+
+--
+-- Name: FUNCTION cancel_gold_loss(p_id uuid); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.cancel_gold_loss(p_id uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.cancel_gold_loss(p_id uuid) TO authenticated;
+GRANT ALL ON FUNCTION public.cancel_gold_loss(p_id uuid) TO service_role;
 
 
 --
@@ -13928,6 +14690,14 @@ GRANT ALL ON FUNCTION public.gm_daily_label(p_op text, p_notes text, p_cm uuid, 
 
 
 --
+-- Name: FUNCTION gm_demo_shift(sid uuid, ts timestamp with time zone); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gm_demo_shift(sid uuid, ts timestamp with time zone) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.gm_demo_shift(sid uuid, ts timestamp with time zone) TO service_role;
+
+
+--
 -- Name: FUNCTION gm_deposit_sale_to_daily(p_invoice uuid, p_customer uuid); Type: ACL; Schema: public; Owner: -
 --
 
@@ -14013,6 +14783,14 @@ GRANT ALL ON FUNCTION public.gm_merge_home_prefs(p jsonb) TO service_role;
 
 
 --
+-- Name: FUNCTION gm_next_cn_number(p_store uuid, p_at timestamp with time zone); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gm_next_cn_number(p_store uuid, p_at timestamp with time zone) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.gm_next_cn_number(p_store uuid, p_at timestamp with time zone) TO service_role;
+
+
+--
 -- Name: FUNCTION gm_next_voucher_no(p_store uuid, p_prefix text); Type: ACL; Schema: public; Owner: -
 --
 
@@ -14036,6 +14814,14 @@ GRANT ALL ON FUNCTION public.gm_op_date() TO service_role;
 GRANT ALL ON FUNCTION public.gm_op_date_stamp() TO anon;
 GRANT ALL ON FUNCTION public.gm_op_date_stamp() TO authenticated;
 GRANT ALL ON FUNCTION public.gm_op_date_stamp() TO service_role;
+
+
+--
+-- Name: FUNCTION gm_party_balance(p_party uuid); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gm_party_balance(p_party uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.gm_party_balance(p_party uuid) TO service_role;
 
 
 --
@@ -14189,6 +14975,15 @@ GRANT ALL ON FUNCTION public.gm_unallocate_customer_credit(sid uuid, cust uuid) 
 GRANT ALL ON FUNCTION public.gold_implied_usd_ounce(price_per_gram numeric, karat integer, cur text) TO anon;
 GRANT ALL ON FUNCTION public.gold_implied_usd_ounce(price_per_gram numeric, karat integer, cur text) TO authenticated;
 GRANT ALL ON FUNCTION public.gold_implied_usd_ounce(price_per_gram numeric, karat integer, cur text) TO service_role;
+
+
+--
+-- Name: FUNCTION gold_loss_review_due(p_store uuid, p_month date); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gold_loss_review_due(p_store uuid, p_month date) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.gold_loss_review_due(p_store uuid, p_month date) TO authenticated;
+GRANT ALL ON FUNCTION public.gold_loss_review_due(p_store uuid, p_month date) TO service_role;
 
 
 --
@@ -14436,6 +15231,15 @@ GRANT ALL ON FUNCTION public.post_sales_return(p jsonb) TO service_role;
 
 
 --
+-- Name: FUNCTION postpone_intermediary_review(p_party uuid, p_month date); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.postpone_intermediary_review(p_party uuid, p_month date) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.postpone_intermediary_review(p_party uuid, p_month date) TO authenticated;
+GRANT ALL ON FUNCTION public.postpone_intermediary_review(p_party uuid, p_month date) TO service_role;
+
+
+--
 -- Name: FUNCTION production_take(p_piece uuid, p_box text, p_lot uuid); Type: ACL; Schema: public; Owner: -
 --
 
@@ -14496,6 +15300,15 @@ GRANT ALL ON FUNCTION public.record_org_renewal(p_store uuid, p_months integer, 
 REVOKE ALL ON FUNCTION public.record_repair_gold(p jsonb) FROM PUBLIC;
 GRANT ALL ON FUNCTION public.record_repair_gold(p jsonb) TO authenticated;
 GRANT ALL ON FUNCTION public.record_repair_gold(p jsonb) TO service_role;
+
+
+--
+-- Name: FUNCTION record_sale_gold_loss(p_item uuid, p_grams numeric, p_notes text); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.record_sale_gold_loss(p_item uuid, p_grams numeric, p_notes text) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.record_sale_gold_loss(p_item uuid, p_grams numeric, p_notes text) TO authenticated;
+GRANT ALL ON FUNCTION public.record_sale_gold_loss(p_item uuid, p_grams numeric, p_notes text) TO service_role;
 
 
 --
@@ -14696,6 +15509,14 @@ GRANT ALL ON FUNCTION public.seed_default_zebra_label_fields() TO service_role;
 
 
 --
+-- Name: FUNCTION sell_scrap_party(p_party uuid, p_received numeric, p_method text, p_notes text, p_price24 numeric); Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON FUNCTION public.sell_scrap_party(p_party uuid, p_received numeric, p_method text, p_notes text, p_price24 numeric) TO authenticated;
+GRANT ALL ON FUNCTION public.sell_scrap_party(p_party uuid, p_received numeric, p_method text, p_notes text, p_price24 numeric) TO service_role;
+
+
+--
 -- Name: FUNCTION send_branch_transfer(p_from uuid, p_to uuid, p_barcodes text[], p_notes text, p_scrap jsonb, p_cash jsonb); Type: ACL; Schema: public; Owner: -
 --
 
@@ -14747,6 +15568,15 @@ GRANT ALL ON FUNCTION public.set_piece_weights(p_piece uuid, p_weight numeric, p
 REVOKE ALL ON FUNCTION public.set_voucher_date(p_cash_movement uuid, p_date date) FROM PUBLIC;
 GRANT ALL ON FUNCTION public.set_voucher_date(p_cash_movement uuid, p_date date) TO authenticated;
 GRANT ALL ON FUNCTION public.set_voucher_date(p_cash_movement uuid, p_date date) TO service_role;
+
+
+--
+-- Name: FUNCTION settle_intermediary_gold(p_party uuid, p_month date, p_notes text); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.settle_intermediary_gold(p_party uuid, p_month date, p_notes text) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.settle_intermediary_gold(p_party uuid, p_month date, p_notes text) TO authenticated;
+GRANT ALL ON FUNCTION public.settle_intermediary_gold(p_party uuid, p_month date, p_notes text) TO service_role;
 
 
 --
@@ -15004,6 +15834,14 @@ GRANT ALL ON FUNCTION public.trg_invoice_bank_part_sync() TO service_role;
 
 
 --
+-- Name: FUNCTION trg_invoice_credit_note(); Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON FUNCTION public.trg_invoice_credit_note() TO authenticated;
+GRANT ALL ON FUNCTION public.trg_invoice_credit_note() TO service_role;
+
+
+--
 -- Name: FUNCTION trg_invoice_status_piece_log(); Type: ACL; Schema: public; Owner: -
 --
 
@@ -15106,6 +15944,15 @@ GRANT ALL ON FUNCTION public.update_expense(p_id uuid, p_category uuid, p_amount
 REVOKE ALL ON FUNCTION public.update_expense_fx(p jsonb) FROM PUBLIC;
 GRANT ALL ON FUNCTION public.update_expense_fx(p jsonb) TO authenticated;
 GRANT ALL ON FUNCTION public.update_expense_fx(p jsonb) TO service_role;
+
+
+--
+-- Name: FUNCTION update_gold_loss(p_id uuid, p_grams numeric, p_notes text); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.update_gold_loss(p_id uuid, p_grams numeric, p_notes text) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.update_gold_loss(p_id uuid, p_grams numeric, p_notes text) TO authenticated;
+GRANT ALL ON FUNCTION public.update_gold_loss(p_id uuid, p_grams numeric, p_notes text) TO service_role;
 
 
 --
@@ -15407,6 +16254,24 @@ GRANT ALL ON TABLE public.gift_cost_adjust_20261006 TO service_role;
 
 
 --
+-- Name: TABLE gold_loss_log; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON TABLE public.gold_loss_log TO anon;
+GRANT ALL ON TABLE public.gold_loss_log TO authenticated;
+GRANT ALL ON TABLE public.gold_loss_log TO service_role;
+
+
+--
+-- Name: TABLE gold_loss_reviews; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON TABLE public.gold_loss_reviews TO anon;
+GRANT ALL ON TABLE public.gold_loss_reviews TO authenticated;
+GRANT ALL ON TABLE public.gold_loss_reviews TO service_role;
+
+
+--
 -- Name: TABLE gold_prices; Type: ACL; Schema: public; Owner: -
 --
 
@@ -15476,6 +16341,15 @@ GRANT ALL ON TABLE public.inventory_counts TO service_role;
 GRANT ALL ON TABLE public.inventory_gifts TO anon;
 GRANT ALL ON TABLE public.inventory_gifts TO authenticated;
 GRANT ALL ON TABLE public.inventory_gifts TO service_role;
+
+
+--
+-- Name: TABLE invoice_credit_notes; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON TABLE public.invoice_credit_notes TO anon;
+GRANT ALL ON TABLE public.invoice_credit_notes TO authenticated;
+GRANT ALL ON TABLE public.invoice_credit_notes TO service_role;
 
 
 --
@@ -15900,5 +16774,5 @@ ALTER DEFAULT PRIVILEGES FOR ROLE supabase_admin IN SCHEMA public GRANT ALL ON T
 -- PostgreSQL database dump complete
 --
 
-\unrestrict CFROP6cq5yWL0oHSf8puokzkAkSSzeHE7XkfTgsYyGop8TWebRQIxACm6BIYfoU
+\unrestrict hr7yvLm0JBJ7Y3TVR7AhFw4ThCr7WhXT4HleTcDvNi5Obtrh52CgaSObBqztGjn
 
