@@ -116,14 +116,20 @@ async function loadRows() {
     const vatMultiplier = 1 + (VAT_RATE / 100);
     const ids = SCOPE.ids();
     const [{ data: salesInvoices, error: e1 }, { data: purchaseInvoices, error: e2 }] = await Promise.all([
-        gmFetchAllRows(() => goldmindClient.from('invoices').select('id, store_id, invoice_number, total_amount, counterparty_name, customer_id, created_at')
-            .in('store_id', ids).eq('type', 'sale').neq('status', 'cancelled').order('created_at', { ascending: false })),
+        // cancelled sales stay on their date; their credit note (own CN number) takes them back on the cancel date
+        gmFetchAllRows(() => goldmindClient.from('invoices').select('id, store_id, invoice_number, total_amount, counterparty_name, customer_id, created_at, status')
+            .in('store_id', ids).eq('type', 'sale').order('created_at', { ascending: false })),
         gmFetchAllRows(() => goldmindClient.from('invoices').select('id, store_id, invoice_number, total_amount, vat_amount, counterparty_name, trader_id, created_at')
             .in('store_id', ids).eq('type', 'buyTrader').neq('status', 'cancelled').order('created_at', { ascending: false }))
     ]);
     if (e1 || e2) { showLoadError((e1 || e2).message); return; }
+    const cnRes = await gmFetchAllRows(() => goldmindClient.from('invoice_credit_notes').select('invoice_id, cn_number, total_amount, created_at')
+        .in('store_id', ids).is('voided_at', null));
+    const creditNotes = cnRes.error ? null : (cnRes.data || []);
+    // no credit-note table yet (not migrated): keep the old view, cancelled sales left out
+    const salesRows = (salesInvoices || []).filter(i => creditNotes || i.status !== 'cancelled');
 
-    const customerIds = [...new Set((salesInvoices || []).filter(i => i.customer_id).map(i => i.customer_id))];
+    const customerIds = [...new Set(salesRows.filter(i => i.customer_id).map(i => i.customer_id))];
     const traderIds = [...new Set((purchaseInvoices || []).filter(i => i.trader_id).map(i => i.trader_id))];
     const [{ data: customers }, { data: traders }] = await Promise.all([
         customerIds.length ? goldmindClient.from('customers').select('id, name').in('id', customerIds) : Promise.resolve({ data: [] }),
@@ -133,15 +139,25 @@ async function loadRows() {
     const traderById = {}; (traders || []).forEach(t => { traderById[t.id] = t.name; });
     const branchOf = i => SCOPE.multi() ? SCOPE.nameOf(i.store_id) : '';
 
-    ALL_SALES = (salesInvoices || []).map(i => {
+    const taxOf = total => total - (vatMultiplier ? total / vatMultiplier : total);
+    ALL_SALES = salesRows.map(i => {
         const total = Number(i.total_amount || 0);
-        const beforeTax = vatMultiplier ? total / vatMultiplier : total;
         return {
             id: i.id, invoiceNumber: i.invoice_number, date: i.created_at, branch: branchOf(i),
             partyName: customerById[i.customer_id] || i.counterparty_name || '—',
-            total, tax: total - beforeTax
+            total, tax: taxOf(total)
         };
     });
+    const invById = {}; salesRows.forEach(i => { invById[i.id] = i; });
+    (creditNotes || []).forEach(n => {
+        const i = invById[n.invoice_id]; if (!i) return;
+        const total = -Number(n.total_amount || 0);
+        ALL_SALES.push({
+            id: i.id, invoiceNumber: n.cn_number + ' — إشعار دائن يلغي ' + i.invoice_number, date: n.created_at, branch: branchOf(i),
+            partyName: customerById[i.customer_id] || i.counterparty_name || '—', total, tax: taxOf(total), cn: true
+        });
+    });
+    ALL_SALES.sort((a, b) => new Date(b.date) - new Date(a.date));
 
     ALL_PURCHASES = (purchaseInvoices || []).map(i => ({
         id: i.id, invoiceNumber: i.invoice_number, date: i.created_at, branch: branchOf(i),
@@ -214,7 +230,7 @@ function renderTable(elId, rows) {
                 <div class="text-[11px] truncate" style="color: var(--gm-on-surface-variant);">${gmEscapeHtml(r.invoiceNumber)} · ${fmtDate(r.date)}${r.branch ? ' · ' + gmEscapeHtml(r.branch) : ''}</div>
             </div>
             <div class="text-left shrink-0 mr-2">
-                <div class="text-[13px] font-bold">${fmt(r.tax)}</div>
+                <div class="text-[13px] font-bold"${r.cn ? ' style="color:#b42318"' : ''}>${fmt(r.tax)}</div>
                 <div class="text-[10px]" style="color: var(--gm-on-surface-variant);">من إجمالي ${fmt(r.total)}</div>
             </div>
         </a>`).join('');

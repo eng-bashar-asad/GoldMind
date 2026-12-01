@@ -64,3 +64,18 @@ for (const [path, done] of [['/reports-ar.html', '#invoices-count'], ['/financia
     expect(errors).toEqual([]);
   });
 }
+
+// بشار 2026-12-01: a cancelled sale stays on its date; its credit note (own CN number) takes it back on the cancel date
+test('tax statement: cancelled sale + its credit note, both listed, net zero', async ({ page }) => {
+  const cancelled = { ...inv('2', STORE, 210), status: 'cancelled', invoice_number: 'INV-2' };
+  await install(page, {
+    db: { stores: [{ id: STORE, name: 'الرئيسي', currency: 'AED', vat_rate: 5 }], staff: [{ id: STAFF, user_id: USER, store_id: STORE, role: 'owner', permissions: {} }],
+      user_profiles: [{ id: USER, privacy_accepted_at: '2026-01-01' }], invoices: [inv('1', STORE, 105), cancelled], customers: [], traders: [],
+      invoice_credit_notes: [{ store_id: STORE, invoice_id: cancelled.id, cn_number: 'CN-2026-000001', total_amount: 210, created_at: new Date().toISOString(), voided_at: null }] },
+    rpc: { org_branches: () => ({ body: [branches[0]] }) },
+  });
+  await page.goto('/tax-report-ar.html');
+  await expect(page.locator('#sum-total-sales')).toHaveText('105.00');
+  await expect(page.locator('#salesTaxList')).toContainText('CN-2026-000001 — إشعار دائن يلغي INV-2');
+  await expect(page.locator('#salesTaxList .tax-row')).toHaveCount(3);
+});
