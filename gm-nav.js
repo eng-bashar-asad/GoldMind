@@ -111,8 +111,12 @@
     #gmNav a.gn-a.here .material-symbols-outlined{color:#17140F}
     #gmNav .gn-foot{border-top:1px solid #2A251C;padding:8px}
     #gmNav .gn-out{width:100%;display:flex;align-items:center;gap:10px;padding:12px 16px;border:0;background:transparent;color:#F2A99C;font-size:14px;font-weight:600;font-family:inherit}
-    .gm-nav-btn{width:40px;height:40px;min-width:40px;border-radius:12px;border:0;display:inline-flex;align-items:center;justify-content:center;flex:none;
-      background:linear-gradient(125deg,#c89a3c,#f6e2a6 40%,#d4a64a 60%,#b58a33);color:#2A1F08;cursor:pointer}
+    .gm-nav-btn{position:relative;width:40px;height:40px;min-width:40px;border-radius:12px;border:0;display:inline-flex;align-items:center;justify-content:center;flex:none;
+      background:linear-gradient(125deg,#c89a3c,#f6e2a6 40%,#d4a64a 60%,#b58a33);color:#2A1F08;cursor:pointer;
+      box-shadow:0 0 0 1px rgba(122,90,30,.45) inset,0 1px 0 rgba(255,255,255,.65) inset,0 -2px 4px rgba(122,90,30,.35) inset,0 8px 14px -8px rgba(90,62,16,.55);
+      -webkit-box-reflect:below 2px linear-gradient(transparent 62%,rgba(255,255,255,.38))}
+    .gm-nav-btn::before{content:'';position:absolute;inset:2px 5px auto;height:42%;border-radius:10px 10px 50% 50%/10px 10px 7px 7px;background:linear-gradient(rgba(255,255,255,.55),rgba(255,255,255,0));pointer-events:none}
+    .gm-nav-btn .material-symbols-outlined{position:relative}
     .gm-nav-btn .material-symbols-outlined{font-size:22px}
     body.gm-nav-open{overflow:hidden}
     /* menu look (Bashar 2026-11-02): dark, or light glass; chosen at the top of the menu, kept per device */

@@ -39,6 +39,11 @@
     .settle-tab-btn.active { background: #000; color: #fff; }
     .settle-tab-btn:not(.active) { color: #45464d; }
 body.gm-no-vedit .gm-vedit{display:none!important}
+  .ld-bal{display:flex;flex-direction:column;align-items:flex-end;min-width:76px}
+  .ld-num{font-size:15px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .ld-num small{font-size:11px;font-weight:400;margin-inline-start:3px;color:var(--gm-on-surface-variant,#7a6f5c)}
+  .ld-lbl{font-size:11px;font-weight:600}
+  .ld-zero{font-size:12px;color:var(--gm-on-surface-variant,#9a8f7c)}
 </style>
 <style> body { min-height: max(884px, 100dvh); } </style>
 <style>
@@ -1191,6 +1196,12 @@ function ldRenderSide() {
   el.classList.remove('hidden');
 }
 
+// a trader's balance cell (بشار 2026-12-02): the figure, a small unit, and «لنا / علينا» under it; zero = مسدّد
+function ldBalCell(v, what, txt, unit) {
+  if (Math.abs(v) < 0.005) return `<span class="ld-bal ld-zero"><span>مسدّد</span><span class="ld-lbl">${what}</span></span>`;
+  const cls = v > 0 ? 'text-success' : 'text-error';
+  return `<span class="ld-bal ${cls}"><span class="ld-num" dir="ltr">${txt}<small>${unit}</small></span><span class="ld-lbl">${what} · ${v > 0 ? 'لنا' : 'علينا'}</span></span>`;
+}
 function renderTraders() {
   const q = (document.getElementById('traderFilterInput').value || '').trim().toLowerCase();
   const list = q ? traders.filter(t => t.name.toLowerCase().includes(q)) : traders;
@@ -1207,18 +1218,12 @@ function renderTraders() {
     const rowBg = idx % 2 === 0 ? 'var(--gm-surface-lowest)' : 'var(--gm-surface-low)';
     return `
       <div class="border border-outline-variant rounded-xl p-4 cursor-pointer" style="background: ${rowBg}; color: var(--gm-on-surface);" onclick="showTraderDetail('${t.id}')">
-        <div class="flex items-center justify-between mb-1">
-          <div class="flex items-center gap-3 min-w-0">
-            <div class="w-10 h-10 rounded-full gm-avatar-grad flex items-center justify-center font-bold text-[13px] shrink-0">${gmEscapeHtml(gmInitials(t.name))}</div>
-            <div class="min-w-0">
-              <p class="font-bold text-[14px] truncate">${gmEscapeHtml(t.name)}</p>
-              <p class="text-[11px] text-on-surface-variant font-data-mono" dir="ltr">${gmEscapeHtml(t.phone || '')}</p>
-            </div>
+        <div class="flex items-center justify-between gap-3">
+          <div class="min-w-0 flex-1">
+            <p class="font-bold text-[14px] truncate">${gmEscapeHtml(t.name)}</p>
+            <p class="text-[11px] text-on-surface-variant font-data-mono" dir="ltr" style="text-align:right">${gmEscapeHtml(t.phone || '')}</p>
           </div>
-        </div>
-        <div class="flex gap-4 text-[12px] font-data-mono mt-1">
-          <span class="${goldBal > 0 ? 'text-success' : (goldBal < 0 ? 'text-error' : '')}">ذهب: ${fmt(Math.abs(goldBal))} غ</span>
-          <span class="${feeBal > 0 ? 'text-success' : (feeBal < 0 ? 'text-error' : '')}">نقدي: ${fmtMoney(Math.abs(feeBal))}</span>
+          <div class="flex gap-3 shrink-0">${ldBalCell(goldBal, 'ذهب', fmt(Math.abs(goldBal)), 'غ')}${ldBalCell(feeBal, 'نقد', fmt(Math.abs(feeBal)), ((gmStore && gmStore.currency) || 'AED').toUpperCase())}</div>
         </div>
       </div>`;
   }).join('') || '<p class="text-center text-on-surface-variant text-sm py-8">لا يوجد تجار مطابقون. يُضافون تلقائياً عند إنشاء أول فاتورة شراء منهم.</p>';

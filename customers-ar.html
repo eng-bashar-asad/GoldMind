@@ -70,6 +70,11 @@
     .cu-sum { background: var(--gm-surface-lowest,#fff); border: 1px solid var(--gm-outline-variant); border-radius: 14px; padding: 10px 12px; }
     .cu-sum span { display: block; font-size: 11.5px; color: var(--gm-on-surface-variant); }
     .cu-sum b { display: block; font-size: 19px; }
+    .cu-bal { display: flex; flex-direction: column; align-items: flex-end; flex: none; min-width: 84px; }
+    .cu-num { font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .cu-num small { font-size: 11px; font-weight: 400; margin-inline-start: 3px; color: var(--gm-on-surface-variant, #7a6f5c); }
+    .cu-lbl { font-size: 11px; font-weight: 600; }
+    .cu-zero { font-size: 12px; color: var(--gm-on-surface-variant, #9a8f7c); }
     .cu-av { width: 40px; height: 40px; border-radius: 50%; background: #7A6640; color: #fff; display: flex; align-items: center; justify-content: center; font-weight: 700; flex: none; }
     .cat-chip.on { background: var(--gm-primary); color: var(--gm-on-primary); border-color: var(--gm-primary); }
 </style>
@@ -162,18 +167,18 @@ function render() {
   const card = c => {
     const b = BAL[c.id] || 0;
     const age = b > 0.005 && SINCE[c.id] ? Math.floor((Date.now() - new Date(SINCE[c.id])) / 86400000) : null;
-    return `<div class="bg-surface-container-lowest border border-outline-variant rounded-xl p-3 flex items-center gap-3">
-      <a href="customer-debts-ar.html?open=${c.id}" class="flex-1 min-w-0 flex items-center gap-3">
-        <span class="cu-av" aria-hidden="true">${esc(gmInitials(c.name))}</span>
+    // one row = one tap to the customer's account (statement, print and edit live there) — بشار 2026-12-02
+    const has = Math.abs(b) > 0.005, cls = b > 0 ? 'text-success' : 'text-error';
+    return `<a href="customer-debts-ar.html?open=${c.id}" class="cu-row bg-surface-container-lowest border border-outline-variant rounded-xl px-4 py-3 flex items-center gap-3 min-h-[60px]">
         <span class="min-w-0 flex-1">
-        <span class="block font-bold text-[14px] truncate">${esc(c.name)}</span>
-        <span class="block text-[12px] text-on-surface-variant font-data-mono" dir="ltr" style="text-align:right">${esc(c.phone || '')}</span>
-        ${Math.abs(b) > 0.005 ? `<span class="block text-[12px] font-semibold ${b > 0 ? 'text-success' : 'text-error'}">${b > 0 ? 'لنا عنده' : 'علينا له'} ${fmt(Math.abs(b))} ${CUR}${age != null ? ` <span class="font-normal text-on-surface-variant">· ${age ? 'منذ ' + gmDays(age) : 'اليوم'}</span>` : ''}</span>` : ''}
+          <span class="block font-bold text-[14px] truncate">${esc(c.name)}</span>
+          <span class="block text-[12px] text-on-surface-variant font-data-mono" dir="ltr" style="text-align:right">${esc(c.phone || '')}</span>
+          ${age != null ? `<span class="block text-[11px] text-on-surface-variant">${age ? 'منذ ' + gmDays(age) : 'اليوم'}</span>` : ''}
         </span>
-      </a>
-      <a href="customer-debts-print-ar.html?id=${c.id}" aria-label="كشف حساب ${esc(c.name)}" class="w-10 h-10 rounded-lg border border-outline-variant flex items-center justify-center"><span class="material-symbols-outlined">receipt_long</span></a>
-      ${CAN_EDIT ? `<a href="customer-edit-ar.html?id=${c.id}" class="h-10 px-3 rounded-lg border border-primary text-primary text-[13px] font-semibold flex items-center gap-1"><span class="material-symbols-outlined">edit</span>تعديل</a>` : ''}
-    </div>`;
+        ${has ? `<span class="cu-bal ${cls}"><span class="cu-num" dir="ltr">${fmt(Math.abs(b))}<small>${CUR}</small></span><span class="cu-lbl">${b > 0 ? 'لنا' : 'علينا'}</span></span>`
+              : '<span class="cu-bal cu-zero">مسدّد</span>'}
+        <span class="material-symbols-outlined text-on-surface-variant text-[20px]" aria-hidden="true">chevron_left</span>
+      </a>`;
   };
   // every customer is reachable now (it used to stop at 300), 60 at a time
   document.getElementById('list').innerHTML = list.length ? list.slice(0, 60).map(card).join('') + gmMoreButton(list.slice(60), card)

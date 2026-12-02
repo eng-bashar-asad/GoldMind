@@ -17,11 +17,13 @@ test('customers page: retail list, search, edit, menu entry', async ({ page }) =
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/customers-ar.html');
   await expect(page.locator('#count')).toHaveText('عميلان');           // retail only by default
-  await expect(page.locator('#list')).toContainText('لنا عنده 500.00 USD');
-  await expect(page.locator('#list .text-success', { hasText: 'لنا عنده' })).toHaveCount(1); // same colours as the traders
+  // one row = name + balance column («لنا / علينا» under the figure), the whole row opens the account (بشار 2026-12-02)
+  await expect(page.locator('#list .cu-bal.text-success')).toContainText('500.00');
+  await expect(page.locator('#list .cu-bal.text-success')).toContainText('لنا');
+  await expect(page.locator('#list .cu-bal.text-success')).toHaveCount(1); // same colours as the traders
   await page.fill('#q', '0955');
   await expect(page.locator('#count')).toHaveText('1 عميل');
-  await expect(page.locator('#list a:has-text("تعديل")')).toHaveAttribute('href', 'customer-edit-ar.html?id=c2');
+  await expect(page.locator('#list a.cu-row')).toHaveAttribute('href', 'customer-debts-ar.html?open=c2'); // edit lives in the account
   await page.fill('#q', '');
   await page.click('.kind[data-k="company"]');
   await expect(page.locator('#list')).toContainText('شركة النور');
@@ -31,7 +33,8 @@ test('customers page: retail list, search, edit, menu entry', async ({ page }) =
   await expect(page.locator('#count')).toHaveText('1 عميل');
   await page.click('.bal[data-b="credit"]');
   await expect(page.locator('#count')).toHaveText('1 عميل');
-  await expect(page.locator('#list')).toContainText('علينا له 200.00 USD');
+  await expect(page.locator('#list .cu-bal.text-error')).toContainText('200.00');
+  await expect(page.locator('#list .cu-bal.text-error')).toContainText('علينا');
   await page.click('.bal[data-b="open"]');
   await expect(page.locator('#count')).toHaveText('عميلان');
   await page.waitForSelector('#gmNav a[href="customers-ar.html"]', { state: 'attached' });
