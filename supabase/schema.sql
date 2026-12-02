@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict hr7yvLm0JBJ7Y3TVR7AhFw4ThCr7WhXT4HleTcDvNi5Obtrh52CgaSObBqztGjn
+\restrict WTb9tRk6QkbjRUW8L2cs3UTtwduoxAj7FpgkiMDVmqZbP5JGofoZG5qEbSkHi3o
 
 
 SET statement_timeout = 0;
@@ -105,6 +105,7 @@ begin
          cm.invoice_id, i.invoice_number
   from cash_movements cm join invoices i on i.id = cm.invoice_id
   where cm.store_id = sid and cm.box = 'main' and cm.created_at >= '2026-08-08'
+                  and not coalesce(i.skip_daily, false) -- purchase kept out of the daily box on purpose
     and not coalesce(cm.edit_delta, false)
     and coalesce(cm.description, '') not like 'تعديل عملات الدفع%' -- currency changes: the invoice's own rows are rewritten
     and not exists (select 1 from daily_cash_log l where l.cash_movement_id = cm.id);
@@ -3270,6 +3271,93 @@ $$;
 
 
 --
+-- Name: jarvis_briefing(date); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.jarvis_briefing(p_day date DEFAULT NULL::date) RETURNS jsonb
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+with d as (
+  select coalesce(p_day, (now() at time zone 'Asia/Dubai')::date - 1) as day,
+         (date_trunc('month', now() at time zone 'Asia/Dubai') - interval '1 month')::date as loss_month
+), w as (
+  select (day::timestamp at time zone 'Asia/Dubai') as t0,
+         ((day + 1)::timestamp at time zone 'Asia/Dubai') as t1
+    from d
+), inv as (
+  select i.* from invoices i, w
+   where i.status <> 'cancelled' and i.created_at >= w.t0 and i.created_at < w.t1
+), lines as (
+  select i.store_id, ln.*,
+         case when ln.sgn = 1 then 1 else -1 end * abs(coalesce(ln.line_total, 0)) as revenue
+    from inv i
+    join lateral (
+      select it.*,
+             case when i.type = 'return' or coalesce(it.line_total, 0) < 0 then -1 else 1 end as sgn
+        from invoice_items it where it.invoice_id = i.id
+    ) ln on true
+   where i.type in ('sale', 'return')
+), priced as (
+  select l.store_id, l.revenue, l.sgn,
+         coalesce(l.accounting_weight_grams, l.weight_grams, 0) as wt,
+         coalesce(l.gold_price_per_gram, gp.price_per_gram, 0) as price,
+         s.vat_rate, p.purchase_cost, p.id as piece, dp.id as diamond, l.fabrication_fee,
+         coalesce(nullif(p.cost_fabrication_per_gram, 0), nullif(lot.cost_fabrication_per_gram, 0),
+                  case when dp.has_gold then nullif(dp.gold_cost_fabrication_per_gram, 0) end, 0) as per_gram,
+         case when dp.id is not null then coalesce(dp.diamond_carat, 0) * coalesce(dp.diamond_price_per_carat, 0) else 0 end as dcost,
+         case when p.id is not null then coalesce(p.accent_diamond_carat, 0) * coalesce(p.accent_diamond_price_per_carat, 0) else 0 end as acost
+    from lines l
+    join stores s on s.id = l.store_id
+    left join pieces p on p.id = l.piece_id
+    left join gold_stock_lots lot on lot.id = l.gold_stock_lot_id
+    left join diamond_pieces dp on dp.id = l.diamond_piece_id
+    left join gold_prices gp on gp.store_id = l.store_id and gp.karat = l.karat
+), profit as (
+  select store_id, sum(
+           revenue
+           - case when purchase_cost is not null then sgn * purchase_cost else sgn * wt * price end
+           - (revenue - revenue / (1 + coalesce(vat_rate, 0) / 100))
+           - case when purchase_cost is not null then 0
+                  when piece is null and diamond is null and coalesce(fabrication_fee, 0) <> 0 then sgn * fabrication_fee
+                  else sgn * wt * per_gram end
+           - sgn * dcost
+           - case when purchase_cost is not null then 0 else sgn * acost end
+         ) as profit
+    from priced group by store_id
+)
+select coalesce(jsonb_agg(row_to_json(r)::jsonb order by r.invoices_yesterday desc), '[]'::jsonb)
+  from (
+    select s.id as store_id,
+           coalesce(nullif(s.display_name, ''), s.name) as store,
+           s.branch_code,
+           upper(coalesce(nullif(s.currency, ''), 'AED')) as currency,
+           (select day from d) as day,
+           coalesce((select sum(i.total_amount) from inv i where i.store_id = s.id and i.type = 'sale'), 0) as sales_yesterday,
+           (select count(*) from inv i where i.store_id = s.id and i.type = 'sale')::int as invoices_yesterday,
+           round(coalesce((select pr.profit from profit pr where pr.store_id = s.id), 0), 2) as profit_yesterday,
+           coalesce((select jsonb_object_agg(c.cur, c.bal) from (
+               select upper(l.currency) as cur, round(sum(case l.direction when 'in' then l.amount else -l.amount end), 2) as bal
+                 from daily_cash_log l where l.store_id = s.id group by 1
+               having abs(sum(case l.direction when 'in' then l.amount else -l.amount end)) >= 0.005) c), '{}'::jsonb) as cash,
+           (select count(*) from invoices i where i.store_id = s.id and i.status = 'unpaid'
+                                                and i.total_amount - coalesce(i.amount_paid, 0) > 0.005)::int as unpaid_count,
+           round(coalesce((select sum(i.total_amount - coalesce(i.amount_paid, 0)) from invoices i
+                            where i.store_id = s.id and i.status = 'unpaid'
+                              and i.total_amount - coalesce(i.amount_paid, 0) > 0.005), 0), 2) as unpaid_amount,
+           (select count(*) from (
+               select p.id from stock_parties p cross join lateral gm_party_balance(p.id) b, d
+                where p.store_id = s.id and p.kind = 'intermediary'
+                  and not exists (select 1 from gold_loss_log g where g.party_id = p.id and g.month = d.loss_month and g.cancelled_at is null)
+                  and not exists (select 1 from gold_loss_reviews v where v.party_id = p.id and v.month = d.loss_month)
+                group by p.id
+               having abs(sum(b.acc * b.karat / 24.0)) > 0.0005 or abs(sum(b.making)) > 0.005) x)::int as gold_loss_due
+      from stores s
+  ) r;
+$$;
+
+
+--
 -- Name: join_company_by_invite(uuid); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -3749,7 +3837,7 @@ CREATE FUNCTION public.post_purchase_invoice(p jsonb) RETURNS jsonb
                     pm text := p->>'payment_method';
                       tid uuid := nullif(p->>'trader_id','')::uuid;
                         sid_type text := nullif(p->>'seller_id_type','');
-                          cid uuid := nullif(p->>'customer_id','')::uuid; cu record; dep_no text;
+                          cid uuid := nullif(p->>'customer_id','')::uuid; cu record; cname text; dep_no text;
                             photos jsonb := case when jsonb_typeof(p->'bulk_photos') = 'array' and jsonb_array_length(p->'bulk_photos') > 0 then p->'bulk_photos' end;
                               me uuid; inv_id uuid; inv_no text; ex record;
                                 pcur text := nullif(upper(trim(p->>'pay_currency')), '');
@@ -3782,7 +3870,7 @@ CREATE FUNCTION public.post_purchase_invoice(p jsonb) RETURNS jsonb
                                                                                                     tid := null;
                                                                                                         if cid is not null then
                                                                                                               select id, name into cu from customers where id = cid and store_id in (select org_store_ids(sid));
-                                                                                                                    if cu.id is null then raise exception 'الزبون غير موجود في هذه المنشأة'; end if;
+                                                                                                                    if cu.id is null then raise exception 'الزبون غير موجود في هذه المنشأة'; end if; cname := cu.name;
                                                                                                                         end if;
                                                                                                                             if pm = 'deposit' then
                                                                                                                                   if cid is null then raise exception 'اختر الزبون لتسجيل المبلغ عربوناً على حسابه'; end if;
@@ -3856,7 +3944,7 @@ CREATE FUNCTION public.post_purchase_invoice(p jsonb) RETURNS jsonb
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             payment_method, fabrication_fees, vat_amount, total_amount, amount_paid, status, attachment_url, bulk_photos,
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   created_by, client_ref, pay_currency, pay_fx_rate, pay_breakdown, customer_id)
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       values (sid, inv_no, typ, tid,
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            case when typ = 'buyRetail' then coalesce(nullif(trim(p->>'counterparty_name'), ''), cu.name) end,
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            case when typ = 'buyRetail' then coalesce(nullif(trim(p->>'counterparty_name'), ''), cname) end,
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   case when typ = 'buyRetail' then sid_type end,
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         case when typ = 'buyRetail' then nullif(trim(p->>'seller_id_number'), '') end,
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               pm, fab_total, case when typ = 'buyTrader' then vat_total else 0 end, total,
@@ -15078,6 +15166,14 @@ GRANT ALL ON FUNCTION public.is_store_member(target_store_id uuid) TO service_ro
 
 
 --
+-- Name: FUNCTION jarvis_briefing(p_day date); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.jarvis_briefing(p_day date) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.jarvis_briefing(p_day date) TO service_role;
+
+
+--
 -- Name: FUNCTION join_company_by_invite(target_store_id uuid); Type: ACL; Schema: public; Owner: -
 --
 
@@ -16774,5 +16870,5 @@ ALTER DEFAULT PRIVILEGES FOR ROLE supabase_admin IN SCHEMA public GRANT ALL ON T
 -- PostgreSQL database dump complete
 --
 
-\unrestrict hr7yvLm0JBJ7Y3TVR7AhFw4ThCr7WhXT4HleTcDvNi5Obtrh52CgaSObBqztGjn
+\unrestrict WTb9tRk6QkbjRUW8L2cs3UTtwduoxAj7FpgkiMDVmqZbP5JGofoZG5qEbSkHi3o
 
