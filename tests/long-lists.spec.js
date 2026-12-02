@@ -6,7 +6,7 @@ test('customers: 350 on the phone, all reachable', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await install(page, { generic: false, db: { ...base, customers: Array.from({ length: 350 }, (_, i) => ({ id: 'c' + i, store_id: STORE, name: 'عميل ' + String(i).padStart(3, '0'), phone: '05' + i })), customer_debts: [] } });
   await page.goto('/customers-ar.html');
-  const cards = page.locator('#list > div');
+  const cards = page.locator('#list > a.cu-row');
   await expect(cards).toHaveCount(60);
   const more = page.locator('#list .gm-more');
   await expect(more).toContainText('290');

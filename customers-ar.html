@@ -45,30 +45,30 @@
       #page-content > #cuSide { grid-column: 2; grid-row: 1 / span 20; position: sticky; top: 84px; display: flex; flex-direction: column; gap: 12px; }
       #page-content > #cuSide.hidden { display: none; }
       #sums { max-width: none; }
-      #list { background: var(--gm-surface-lowest,#fff); border: 1px solid var(--gm-outline-variant); border-radius: 14px; overflow: hidden; }
+      #list { background: var(--gm-surface-lowest,#fff); border: 1px solid var(--gm-outline-variant); border-radius: 12px; overflow: hidden; }
     }
     .cu-t { width: 100%; border-collapse: collapse; }
     .cu-t th { padding: 9px 12px; text-align: right; font-size: 12px; font-weight: 700; color: var(--gm-on-surface-variant); background: #F7F2E6; border-bottom: 1px solid #E4DAC0; white-space: nowrap; }
-    .cu-t td { padding: 8px 12px; font-size: 13.5px; border-bottom: 1px solid #EFE7D2; white-space: nowrap; }
+    .cu-t td { padding: 8px 12px; font-size: 14px; border-bottom: 1px solid #EFE7D2; white-space: nowrap; }
     .cu-t tr[data-id] { cursor: pointer; }
     .cu-t tr[data-id]:hover td { background: rgba(214,178,94,.14); }
     .cu-t tr.on td { background: rgba(214,178,94,.26); }
     .cu-t tr.on td:first-child { box-shadow: inset -4px 0 0 var(--gm-primary, #B4955A); }
-    .cu-tag { font-size: 10.5px; background: #EFE7D2; border-radius: 999px; padding: 2px 7px; }
-    .cu-age { border-radius: 999px; padding: 2px 8px; font-size: 11.5px; font-weight: 700; background: #FDF0DC; color: #8A4B08; }
+    .cu-tag { font-size: 11px; background: #EFE7D2; border-radius: 999px; padding: 2px 7px; }
+    .cu-age { border-radius: 999px; padding: 2px 8px; font-size: 12px; font-weight: 700; background: #FDF0DC; color: #8A4B08; }
     .cu-age.old { background: #FBE4E1; color: #8A1D17; }
-    .cu-card { background: var(--gm-surface-lowest,#fff); border: 1px solid var(--gm-outline-variant); border-radius: 14px; padding: 14px 16px; }
+    .cu-card { background: var(--gm-surface-lowest,#fff); border: 1px solid var(--gm-outline-variant); border-radius: 12px; padding: 14px 16px; }
     .cu-card h2 { margin: 0 0 4px; font-size: 14px; font-weight: 700; }
     .cu-tile { background: #F7F2E6; border-radius: 12px; padding: 8px 12px; }
     .cu-tile span { display: block; font-size: 11px; color: #6B6355; }
     .cu-tile b { display: block; font-size: 19px; }
     .cu-tile.owe { background: #E8F3EA; } .cu-tile.owe span, .cu-tile.owe b { color: #1B5E20; }
     .cu-tile.due { background: #FBE9E7; } .cu-tile.due span, .cu-tile.due b { color: #8A2A1E; }
-    .cu-act { min-height: 44px; padding: 4px 6px; text-align: center; gap: 4px; border-radius: 10px; border: 1px solid #CBBF9E; background: #fff; font-size: 13px; font-weight: 700; color: #211D17; display: flex; align-items: center; justify-content: center; }
+    .cu-act { min-height: 44px; padding: 4px 6px; text-align: center; gap: 4px; border-radius: 8px; border: 1px solid #CBBF9E; background: #fff; font-size: 13px; font-weight: 700; color: #211D17; display: flex; align-items: center; justify-content: center; }
     .cu-act.dark { background: #1C1A16; color: #FBF8F1; border-color: #1C1A16; }
     .cu-kv { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; padding: 6px 0; border-bottom: 1px solid #EFE7D2; }
-    .cu-sum { background: var(--gm-surface-lowest,#fff); border: 1px solid var(--gm-outline-variant); border-radius: 14px; padding: 10px 12px; }
-    .cu-sum span { display: block; font-size: 11.5px; color: var(--gm-on-surface-variant); }
+    .cu-sum { background: var(--gm-surface-lowest,#fff); border: 1px solid var(--gm-outline-variant); border-radius: 12px; padding: 10px 12px; }
+    .cu-sum span { display: block; font-size: 12px; color: var(--gm-on-surface-variant); }
     .cu-sum b { display: block; font-size: 19px; }
     .cu-bal { display: flex; flex-direction: column; align-items: flex-end; flex: none; min-width: 84px; }
     .cu-num { font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -238,7 +238,7 @@ function renderSide() {
   const moves = (MOVES[c.id] || []).slice(-3).reverse();
   el.innerHTML = `<section class="cu-card">
       <div class="flex items-center gap-3"><span class="cu-av" style="width:48px;height:48px;font-size:19px">${esc(gmInitials(c.name))}</span>
-      <div class="min-w-0"><div class="font-bold text-[17px] truncate">${esc(c.name)}</div><div class="font-data-mono text-[12.5px] text-on-surface-variant" dir="ltr" style="text-align:right">${esc(c.phone || '')}</div></div></div>
+      <div class="min-w-0"><div class="font-bold text-[17px] truncate">${esc(c.name)}</div><div class="font-data-mono text-[13px] text-on-surface-variant" dir="ltr" style="text-align:right">${esc(c.phone || '')}</div></div></div>
       <div class="grid grid-cols-2 gap-2 mt-3">
         <div class="cu-tile ${b > 0.005 ? 'owe' : b < -0.005 ? 'due' : ''}"><span>نقدي${b > 0.005 ? ' — لنا عنده' : b < -0.005 ? ' — علينا له' : ''}</span><b class="font-data-mono">${fmt(Math.abs(b))}</b></div>
         <div class="cu-tile"><span>ذهب (عيار 24)</span><b class="font-data-mono">${fmt(Math.abs(g))} غ</b></div>
@@ -253,13 +253,13 @@ function renderSide() {
       </div>
       <a href="customer-debts-ar.html?open=${c.id}" class="block text-center mt-3 text-[13px] font-bold min-h-[24px] gm-hit" style="color:#7A6640">فتح الحساب الكامل ←</a>
     </section>
-    <section class="cu-card"><h2>آخر الحركات</h2>${moves.length ? moves.map(m => `<div class="cu-kv"><span><span class="font-data-mono text-on-surface-variant">${dm(m.created_at)}</span> ${esc(m.source && LBL[m.source] ? LBL[m.source] : m.movement_type === 'debt_increase' ? 'بيع / دين' : 'دفعة')}</span><span class="font-data-mono ${m.movement_type === 'debt_increase' ? '' : 'text-success'}">${m.movement_type === 'debt_increase' ? '+' : '−'}${fmt(m.cash_amount)}</span></div>`).join('') : '<p class="text-[12.5px] text-on-surface-variant py-1">لا توجد حركات على الحساب.</p>'}</section>
+    <section class="cu-card"><h2>آخر الحركات</h2>${moves.length ? moves.map(m => `<div class="cu-kv"><span><span class="font-data-mono text-on-surface-variant">${dm(m.created_at)}</span> ${esc(m.source && LBL[m.source] ? LBL[m.source] : m.movement_type === 'debt_increase' ? 'بيع / دين' : 'دفعة')}</span><span class="font-data-mono ${m.movement_type === 'debt_increase' ? '' : 'text-success'}">${m.movement_type === 'debt_increase' ? '+' : '−'}${fmt(m.cash_amount)}</span></div>`).join('') : '<p class="text-[13px] text-on-surface-variant py-1">لا توجد حركات على الحساب.</p>'}</section>
     <section class="cu-card"><h2>البيانات</h2>
       ${c.id_number ? `<div class="cu-kv"><span class="text-on-surface-variant">الهوية</span><span class="font-data-mono">${esc(c.id_number)}${c.id_expiry_date ? ' · تنتهي ' + esc(c.id_expiry_date) : ''}</span></div>` : ''}
       ${c.nationality ? `<div class="cu-kv"><span class="text-on-surface-variant">الجنسية</span><span>${esc(c.nationality)}</span></div>` : ''}
       ${c.tax_number ? `<div class="cu-kv"><span class="text-on-surface-variant">الرقم الضريبي</span><span class="font-data-mono" dir="ltr">${esc(c.tax_number)}</span></div>` : ''}
       <div class="cu-kv" style="border:0"><span class="text-on-surface-variant">عميل منذ</span><span class="font-data-mono">${c.created_at ? new Date(c.created_at).getFullYear() : '—'}</span></div>
-      ${CAN_EDIT ? `<a href="customer-edit-ar.html?id=${c.id}" class="text-[12.5px] font-bold" style="color:#7A6640">تعديل البيانات</a>` : ''}
+      ${CAN_EDIT ? `<a href="customer-edit-ar.html?id=${c.id}" class="text-[13px] font-bold" style="color:#7A6640">تعديل البيانات</a>` : ''}
     </section>`;
   el.classList.remove('hidden');
 }
