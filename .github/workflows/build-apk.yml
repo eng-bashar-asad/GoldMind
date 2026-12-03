@@ -135,6 +135,7 @@ jobs:
         working-directory: app
         run: |
           node build-tools/build-tailwind.js --dir=www
+          node build-tools/minify-site.js --dir=www
           if grep -l "cdn.tailwindcss.com" www/*.html; then echo "pages still load the Tailwind CDN"; exit 1; fi
 
       # Offline: bundle the Supabase library and icon font inside the app.
