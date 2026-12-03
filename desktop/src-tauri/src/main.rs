@@ -7,7 +7,7 @@
 use std::{fs, path::PathBuf};
 use tauri::{webview::NewWindowResponse, AppHandle, Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
-const APP_URL: &str = "https://eng-bashar-asad.github.io/GoldMind/login-entry-ar.html";
+const APP_URL: &str = "https://goldmindtech.com/login-entry-ar.html";
 
 fn code_file(app: &AppHandle) -> Result<PathBuf, String> {
     let dir = app.path().app_config_dir().map_err(|e| e.to_string())?;
@@ -64,7 +64,9 @@ fn change_code(window: WebviewWindow) -> Result<(), String> {
 // Pages of the program (print views, reports opened in a new tab) open in a new app window that
 // shares this window's session; anything else (WhatsApp, maps, mail) opens in the default browser.
 fn is_program_url(url: &Url) -> bool {
-    url.scheme() == "https" && url.host_str() == Some("eng-bashar-asad.github.io") && url.path().starts_with("/GoldMind/")
+    url.scheme() == "https" && matches!(url.host_str(), Some("goldmindtech.com") | Some("www.goldmindtech.com"))
+        // the old GitHub Pages address, still live while users move over
+        || url.scheme() == "https" && url.host_str() == Some("eng-bashar-asad.github.io") && url.path().starts_with("/GoldMind/")
         || url.scheme() == "about"
         || url.scheme() == "blob"
 }
@@ -116,6 +118,9 @@ mod tests {
         assert!(ok("https://eng-bashar-asad.github.io/GoldMind/invoice-print-ar.html?id=1"));
         assert!(!ok("https://wa.me/963933000960"));
         assert!(!ok("https://eng-bashar-asad.github.io/other/"));
+        assert!(ok("https://goldmindtech.com/invoice-print-ar.html?id=1"));
+        assert!(ok("https://www.goldmindtech.com/index-ar.html"));
+        assert!(!ok("https://goldmindtech.com.evil.example/"));
     }
 
     #[test]
