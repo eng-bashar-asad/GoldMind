@@ -1364,7 +1364,8 @@ function showTraderDetail(traderId) {
   const ldGroups = [];
   ldAsc.forEach(m => { const k = m.batch_id || m.invoice_id; const last = ldGroups[ldGroups.length - 1];
     if (k && last && last.k === k) last.rows.push(m); else ldGroups.push({ k, rows: [m] }); });
-  const tot = { out: { g: 0, g24: 0, f: 0 }, in: { g: 0, g24: 0, f: 0 } };
+  // column totals over every line (opening balance and adjustments included), so صادر − وارد = the final balance
+  const tot = { g24Out: 0, g24In: 0, fOut: 0, fIn: 0 };
   // [label, icon, plain colour (print/PDF), soft background, gloss ink + chip classes]
   const DIR = { out: ['صادر للتاجر', 'north_west', '#B45309', '#FFF4E5', 'gm-ink-amber', 'bg-amber-50'], in: ['وارد من التاجر', 'south_east', '#1D4ED8', '#EAF2FF', 'gm-ink-blue', 'bg-blue-50'], open: ['رصيد سابق', 'history', '#6B6150', '#F4EFE3', 'text-primary', 'bg-secondary-container'], adj: ['تسوية حساب', 'tune', '#7E22CE', '#F5EEFF', 'gm-ink-violet', 'bg-blue-50'] };
   // newest on top (بشار 2026-11-18); the running balance is still worked out oldest → newest
@@ -1374,12 +1375,16 @@ function showTraderDetail(traderId) {
     const wa = gp.rows.reduce((t, r) => t + Number(r.accounting_weight_grams != null ? r.accounting_weight_grams : (r.weight_grams || 0)), 0);
     const g24 = gp.rows.reduce((t, r) => t + Number(r.gold_24k_equivalent || 0), 0);
     const fee = gp.rows.reduce((t, r) => t + Number(r.fab_fee_amount || 0), 0);
+    // each line split by side: صادر/مدين = the trader owes more (debt_decrease), وارد/دائن = it came in from him
+    const side = (key, out) => gp.rows.reduce((t, r) => t + ((r.movement_type === 'debt_increase') !== out ? Number(r[key] || 0) : 0), 0);
+    const g24Out = side('gold_24k_equivalent', true), g24In = side('gold_24k_equivalent', false);
+    const fOut = side('fab_fee_amount', true), fIn = side('fab_fee_amount', false);
     const ks = [...new Set(gp.rows.map(r => r.karat).filter(Boolean))];
     const isStock = /stock_|scrap_/.test(f0.source || '');
     // billed weight per row = what the voucher charged on (gross or accounting), recovered from its 24K equivalent
     const wb = gp.rows.reduce((t, r) => t + (Number(r.karat) && Number(r.gold_24k_equivalent) ? Number(r.gold_24k_equivalent) * 24 / Number(r.karat) : Number(r.accounting_weight_grams != null ? r.accounting_weight_grams : (r.weight_grams || 0))), 0);
     const perG = isStock && wb > 0 && fee > 0 ? fee / wb : null;
-    if (tot[d]) { tot[d].g += w; tot[d].g24 += g24; tot[d].f += fee; }
+    tot.g24Out += g24Out; tot.g24In += g24In; tot.fOut += fOut; tot.fIn += fIn;
     const r = ldRun[last.id];
     const n = gp.rows.length;
     return `<tr class="ld-row" onclick="ldToggleRow(this,['trader-move-${f0.id}','trader-batch-${f0.batch_id}','trader-invgroup-${f0.invoice_id}'])">
@@ -1389,24 +1394,28 @@ function showTraderDetail(traderId) {
       <td class="desc"><b>${movementLabel(f0).replace(/\s*\(.*\)$/, '')}</b>${n > 1 ? ` <span class="text-on-surface-variant">— ${n} قطع</span>` : ''}${f0.notes ? `<div class="text-[12px] text-on-surface-variant">${gmEscapeHtml(f0.notes.slice(0, 70))}</div>` : ''}</td>
       <td class="n g" data-l="الوزن القائم">${w ? fmt(w) : ''}${w && Math.abs(wa - w) > 0.005 ? `<div class="sub">محاسبي ${fmt(wa)}</div>` : ''}</td>
       <td class="n g" data-l="العيار">${w ? (ks.length === 1 ? ks[0] : ks.length ? 'مختلط' : '') : ''}</td>
-      <td class="n g strong" data-l="مكافئ عيار 24"><span class="${D[4]}" style="color:${D[2]}">${g24 ? fmt(g24) : ''}</span></td>
+      <td class="n g strong" data-l="صادر عيار 24"><span class="${DIR.out[4]}" style="color:${DIR.out[2]}">${g24Out ? fmt(g24Out) : ''}</span></td>
+      <td class="n g strong" data-l="وارد عيار 24"><span class="${DIR.in[4]}" style="color:${DIR.in[2]}">${g24In ? fmt(g24In) : ''}</span></td>
       <td class="n c" data-l="متوسط مصنعية الجرام">${perG ? fmtMoney(perG) : ''}</td>
-      <td class="n c strong" data-l="المبلغ"><span class="${D[4]}" style="color:${D[2]}">${fee ? fmtMoney(fee) : ''}</span></td>
+      <td class="n c strong" data-l="مدين"><span class="${DIR.out[4]}" style="color:${DIR.out[2]}">${fOut ? fmtMoney(fOut) : ''}</span></td>
+      <td class="n c strong" data-l="دائن"><span class="${DIR.in[4]}" style="color:${DIR.in[2]}">${fIn ? fmtMoney(fIn) : ''}</span></td>
       <td class="n bal" data-l="رصيد الذهب بعدها">${ldBal(r.g)}</td><td class="n bal" data-l="الرصيد النقدي بعدها">${ldMoney(r.f)}</td></tr>`;
   }).join('');
   ldTbl.innerHTML = `<div class="flex items-center justify-between mb-2"><b class="text-[15px]">كشف الحساب</b></div>
     <table class="ld-st"><thead>
-      <tr class="grp"><th colspan="4"></th><th colspan="3" class="gg">الذهب</th><th colspan="2" class="gc">المصنعية والنقد</th><th colspan="2" class="gb">الرصيد بعدها</th></tr>
+      <tr class="grp"><th colspan="4"></th><th colspan="4" class="gg">الذهب</th><th colspan="3" class="gc">المصنعية والنقد</th><th colspan="2" class="gb">الرصيد بعدها</th></tr>
       <tr><th>التاريخ</th><th>السند</th><th>الاتجاه</th><th>البيان</th>
-        <th class="n gg">الوزن القائم (غ)</th><th class="n gg">العيار</th><th class="n gg">مكافئ عيار 24 (غ)</th>
-        <th class="n gc">متوسط مصنعية الجرام</th><th class="n gc">المبلغ</th>
+        <th class="n gg">الوزن القائم (غ)</th><th class="n gg">العيار</th><th class="n gg">صادر عيار 24 (غ)</th><th class="n gg">وارد عيار 24 (غ)</th>
+        <th class="n gc">متوسط مصنعية الجرام</th><th class="n gc">مدين</th><th class="n gc">دائن</th>
         <th class="n gb">ذهب عيار 24</th><th class="n gb">نقدي</th></tr></thead>
     <tbody>${rowsHtml}</tbody>
     <tfoot>
-      <tr><td colspan="4"><span class="ld-dir ${DIR.out[5]}" style="color:${DIR.out[2]};background-color:${DIR.out[3]}"><span class="material-symbols-outlined ${DIR.out[4]}">north_west</span><span class="${DIR.out[4]}">إجمالي الصادر للتاجر</span></span></td>
-        <td class="n" data-l="الوزن">${fmt(tot.out.g)}</td><td></td><td class="n strong" data-l="مكافئ 24"><span class="${DIR.out[4]}" style="color:${DIR.out[2]}">${fmt(tot.out.g24)}</span></td><td></td><td class="n strong" data-l="المبلغ"><span class="${DIR.out[4]}" style="color:${DIR.out[2]}">${fmtMoney(tot.out.f)}</span></td><td colspan="2" rowspan="2" class="n bal fin" data-l="الرصيد النهائي" style="font-size:15px">${ldBal(traderGoldBalance(traderId))}<br>${ldMoney(traderFeeBalance(traderId))}</td></tr>
-      <tr><td colspan="4"><span class="ld-dir ${DIR.in[5]}" style="color:${DIR.in[2]};background-color:${DIR.in[3]}"><span class="material-symbols-outlined ${DIR.in[4]}">south_east</span><span class="${DIR.in[4]}">إجمالي الوارد من التاجر</span></span></td>
-        <td class="n" data-l="الوزن">${fmt(tot.in.g)}</td><td></td><td class="n strong" data-l="مكافئ 24"><span class="${DIR.in[4]}" style="color:${DIR.in[2]}">${fmt(tot.in.g24)}</span></td><td></td><td class="n strong" data-l="المبلغ"><span class="${DIR.in[4]}" style="color:${DIR.in[2]}">${fmtMoney(tot.in.f)}</span></td></tr>
+      <tr><td colspan="4"><b>المجموع</b></td><td></td><td></td>
+        <td class="n strong" data-l="صادر عيار 24"><span class="${DIR.out[4]}" style="color:${DIR.out[2]}">${fmt(tot.g24Out)}</span></td>
+        <td class="n strong" data-l="وارد عيار 24"><span class="${DIR.in[4]}" style="color:${DIR.in[2]}">${fmt(tot.g24In)}</span></td><td></td>
+        <td class="n strong" data-l="مدين"><span class="${DIR.out[4]}" style="color:${DIR.out[2]}">${fmtMoney(tot.fOut)}</span></td>
+        <td class="n strong" data-l="دائن"><span class="${DIR.in[4]}" style="color:${DIR.in[2]}">${fmtMoney(tot.fIn)}</span></td>
+        <td colspan="2" class="n bal fin" data-l="الرصيد النهائي" style="font-size:15px">${ldBal(traderGoldBalance(traderId))}<br>${ldMoney(traderFeeBalance(traderId))}</td></tr>
     </tfoot></table>
     <div class="ld-fin-m"><span>الرصيد النهائي</span><b>${ldBal(traderGoldBalance(traderId))}</b><b>${ldMoney(traderFeeBalance(traderId))}</b></div>
     <p class="text-[12px] text-on-surface-variant mt-2">الرصيد بنفس ألوان بطاقة الحساب أعلى الصفحة. كل سند متعدد القطع في سطر واحد بمجموعه؛ اضغط السطر لإظهار خياراته (القطع، ربح السند، تعديل، حذف).</p>`;

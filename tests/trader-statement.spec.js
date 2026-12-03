@@ -24,7 +24,16 @@ test('statement: a two-piece voucher is one line, directions and balances are ri
   await expect(rows.nth(1)).toContainText('صادر للتاجر');
   await expect(rows.nth(1)).toContainText('2 قطع');
   await expect(rows.nth(1).locator('td[data-l="الوزن القائم"]')).toContainText('12');
-  await expect(rows.nth(1).locator('td[data-l="المبلغ"]')).toContainText('120');
+  // out and in each in their own column (بشار 2026-12-03)
+  await expect(rows.nth(1).locator('td[data-l="مدين"]')).toContainText('120');
+  await expect(rows.nth(1).locator('td[data-l="دائن"]')).toHaveText('');
+  await expect(rows.nth(1).locator('td[data-l="صادر عيار 24"]')).toContainText('9');
+  await expect(rows.nth(1).locator('td[data-l="وارد عيار 24"]')).toHaveText('');
+  await expect(rows.nth(0).locator('td[data-l="دائن"]')).toContainText('50');
+  await expect(rows.nth(0).locator('td[data-l="مدين"]')).toHaveText('');
+  const foot = page.locator('#ldStatement tfoot');
+  await expect(foot.locator('td[data-l="مدين"]')).toContainText('120');
+  await expect(foot.locator('td[data-l="دائن"]')).toContainText('50');
   await expect(rows.nth(0)).toContainText('وارد من التاجر');
   await expect(rows.nth(0).locator('td[data-l="الرصيد النقدي بعدها"]')).toContainText('70');
   await expect(rows.nth(0).locator('td[data-l="رصيد الذهب بعدها"]')).toContainText('9');
