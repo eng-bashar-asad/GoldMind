@@ -9,3 +9,5 @@ find . -maxdepth 1 -type f \( -name "*.html" -o -name "*.js" -o -name "*.png" -o
 node app/build-tools/build-tailwind.js --dir=_site
 if grep -l "cdn.tailwindcss.com" _site/*.html; then echo "pages still load the Tailwind CDN"; exit 1; fi
 touch _site/.nojekyll
+# Cloudflare: the bare domain opens the start page (html_handling "none" keeps every .html URL as is)
+printf "/ /index.html 302\n" > _site/_redirects
