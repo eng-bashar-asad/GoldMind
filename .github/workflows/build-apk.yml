@@ -227,3 +227,15 @@ jobs:
           files: apk-output/GoldMind.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # Public downloads repo (Bashar 2026-12-03): GoldMind itself goes private, so the APK and the
+      # update check live in eng-bashar-asad/goldmind-downloads; same tag and same release notes.
+      - name: Publish to the public downloads repo
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
+        with:
+          repository: eng-bashar-asad/goldmind-downloads
+          token: ${{ secrets.DOWNLOADS_TOKEN }}
+          tag_name: app-latest
+          name: "GoldMind APK (latest)"
+          body: "Automatically built from commit ${{ github.sha }} (content ${{ env.GM_CONTENT }}). Download GoldMind.apk below and open it on your phone to install (allow 'install unknown apps' for your browser if asked)."
+          files: apk-output/GoldMind.apk

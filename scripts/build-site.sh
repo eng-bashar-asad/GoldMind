@@ -11,3 +11,5 @@ if grep -l "cdn.tailwindcss.com" _site/*.html; then echo "pages still load the T
 touch _site/.nojekyll
 # Cloudflare: the bare domain opens the start page (html_handling "none" keeps every .html URL as is)
 printf "/ /index.html 302\n" > _site/_redirects
+# short download links on our own domain
+printf "/download/android https://github.com/eng-bashar-asad/goldmind-downloads/releases/download/app-latest/GoldMind.apk 302\n/download/windows https://github.com/eng-bashar-asad/goldmind-downloads/releases/download/desktop-latest/CalculatorPro-Setup.exe 302\n" >> _site/_redirects

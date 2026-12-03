@@ -16,7 +16,8 @@ if (!history.state) {
 // build) against the latest commit on GitHub and — only when they differ,
 // and only inside the actual installed app, never on the website — shows
 // a small dismissible banner linking to the newest APK download.
-const GM_APK_URL = 'https://github.com/eng-bashar-asad/GoldMind/releases/download/app-latest/GoldMind.apk';
+// public downloads repo: GoldMind's own repo is private (Bashar 2026-12-03)
+const GM_APK_URL = 'https://github.com/eng-bashar-asad/goldmind-downloads/releases/download/app-latest/GoldMind.apk';
 function gmIsNativeApp() {
   return !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform());
 }
@@ -33,7 +34,7 @@ function gmAppUpdateCheck() {
       // (written in the release notes), not the newest commit on main: a new
       // commit is on main minutes before its APK is ready, and downloading
       // during that gap installed the old APK again — so the banner never went away.
-      return fetch('https://api.github.com/repos/eng-bashar-asad/GoldMind/releases/tags/app-latest', { cache: 'no-store' })
+      return fetch('https://api.github.com/repos/eng-bashar-asad/goldmind-downloads/releases/tags/app-latest', { cache: 'no-store' })
         .then(r => r.ok ? r.json() : null)
         .then(rel => {
           const body = String(rel && rel.body || '');

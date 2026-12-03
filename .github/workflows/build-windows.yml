@@ -55,3 +55,13 @@ jobs:
           files: out/CalculatorPro-Setup.exe
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publish to the public downloads repo
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
+        with:
+          repository: eng-bashar-asad/goldmind-downloads
+          token: ${{ secrets.DOWNLOADS_TOKEN }}
+          tag_name: desktop-latest
+          name: "Calculator Pro for Windows (latest)"
+          body: "Built from commit ${{ github.sha }}. Download CalculatorPro-Setup.exe and run it."
+          files: out/CalculatorPro-Setup.exe
