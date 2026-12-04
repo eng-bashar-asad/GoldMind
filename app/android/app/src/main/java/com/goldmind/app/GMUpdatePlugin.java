@@ -30,12 +30,21 @@ import java.net.URL;
  */
 @CapacitorPlugin(name = "GMUpdate")
 public class GMUpdatePlugin extends Plugin {
-    private static final String ALLOWED = "https://github.com/eng-bashar-asad/GoldMind/releases/download/";
+    // the public downloads repo is where APKs live now (GoldMind itself goes private); the old address stays
+    private static final String[] ALLOWED = {
+        "https://github.com/eng-bashar-asad/goldmind-downloads/releases/download/",
+        "https://github.com/eng-bashar-asad/GoldMind/releases/download/"
+    };
+
+    private static boolean allowed(String url) {
+        for (String a : ALLOWED) if (url.startsWith(a)) return true;
+        return false;
+    }
 
     @PluginMethod
     public void install(PluginCall call) {
         final String url = call.getString("url", "");
-        if (!url.startsWith(ALLOWED)) { call.reject("not a GoldMind release address"); return; }
+        if (!allowed(url)) { call.reject("not a GoldMind release address"); return; }
         final Context ctx = getContext();
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !ctx.getPackageManager().canRequestPackageInstalls()) {
             Intent allow = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + ctx.getPackageName()));

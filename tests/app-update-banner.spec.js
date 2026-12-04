@@ -45,6 +45,21 @@ test('an older APK without the plugin opens the download link', async ({ page })
   await nav;
 });
 
+// In-app download refused (older app that only allows the old address, 2026-12-04): fall back to the browser link.
+test('a refused in-app download opens the browser download link', async ({ page }) => {
+  await page.addInitScript(() => { window.Capacitor = { isNativePlatform: () => true, Plugins: { GMUpdate: {
+    addListener: () => Promise.resolve({ remove() {} }),
+    install: () => Promise.reject(new Error('not a GoldMind release address')),
+  } } }; });
+  await install(page, { db: DB });
+  await routes(page, 'commit ' + 'b'.repeat(40));
+  await page.route(/goldmindtech\.com\/download\/android/, r => r.fulfill({ body: 'apk' }));
+  await page.goto('/reports-ar.html');
+  const nav = page.waitForRequest(/goldmindtech\.com\/download\/android/);
+  await page.locator('#gm-update-go').click();
+  await nav;
+});
+
 // Settings › التطبيق › «تنزيل آخر إصدار» (بشار 2026-11-28)
 for (const [label, rel, state, btn] of [
   ['newer version', 'commit ' + 'b'.repeat(40) + ' (content fedcba0987654321)', 'يتوفر إصدار جديد', 'تنزيل آخر إصدار وتثبيته'],

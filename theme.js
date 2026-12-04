@@ -18,6 +18,7 @@ if (!history.state) {
 // a small dismissible banner linking to the newest APK download.
 // public downloads repo: GoldMind's own repo is private (Bashar 2026-12-03)
 const GM_APK_URL = 'https://github.com/eng-bashar-asad/goldmind-downloads/releases/download/app-latest/GoldMind.apk';
+const GM_APK_URL_WEB = 'https://goldmindtech.com/download/android';
 function gmIsNativeApp() {
   return !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform());
 }
@@ -67,7 +68,11 @@ function gmAppUpdateInstall(latestSha, onProgress) {
     .then(() => say(100, 'اضغط «تثبيت» في النافذة التي ظهرت.'))
     .catch(e => {
       if (e && e.code === 'NEED_PERMISSION') say(-1, 'اسمح لـ GoldMind بتثبيت التطبيقات في الشاشة التي فُتحت، ثم ارجع واضغط الزر مرة أخرى.');
-      else say(-1, 'تعذّر تنزيل التحديث. تأكد من الإنترنت وحاول مرة أخرى.');
+      else {
+        // in-app download failed (older app, blocked address, network): hand it to the phone's browser
+        say(-1, 'يُفتح التنزيل في المتصفح… بعد انتهائه اضغط الملف لتثبيته.');
+        try { location.href = GM_APK_URL_WEB; } catch (x) {}
+      }
       throw e;
     })
     .finally(() => { if (sub && sub.remove) sub.remove(); });
