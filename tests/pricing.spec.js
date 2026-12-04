@@ -39,8 +39,8 @@ test('landing page shows the plans in dollars', async ({ page }) => {
   await install(page, {});
   await page.goto('/landing-ar.html');
   const p = page.locator('#lp-plans');
-  await expect(p).toContainText('$5,990');
-  await expect(p).toContainText('$8,390');
+  await expect(p).toContainText('$3,199');
+  await expect(p).toContainText('$4,799');
   await expect(p).toContainText('سعر خاص — تواصل معنا');
   await expect(p).toContainText('مسدس الجرد');
   await expect(p).toContainText('6 مستخدمين ضمن الباقة');
