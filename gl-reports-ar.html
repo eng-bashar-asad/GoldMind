@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html class="light" dir="rtl" lang="ar"><head>
+<meta charset="utf-8"/>
+<link rel="manifest" href="manifest.json"/>
+<link rel="apple-touch-icon" href="apple-touch-icon.png"/>
+<meta name="theme-color" content="#0f172a"/>
+<meta name="mobile-web-app-capable" content="yes"/>
+<meta name="apple-mobile-web-app-capable" content="yes"/>
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>الدفتر والقوائم المالية | GoldMind</title>
+<script src="https://cdn.tailwindcss.com/3.4.17?plugins=forms@0.5.10,container-queries@0.1.1"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js" integrity="sha384-TcHRA3zBbn+Lexh5n+Oil4guNPOS3rjNDpGRAN46u/s/mB2IZ50ceC6TYDU2yvgK" crossorigin="anonymous"></script>
+<script src="supabase-config.js?v=69"></script>
+<script src="theme.js?v=117"></script>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+      tailwind.config = { darkMode: "class", theme: { extend: {
+        "colors": {
+          "on-surface-variant": "var(--gm-on-surface-variant)", "secondary": "var(--gm-secondary)", "error": "#ba1a1a",
+          "on-secondary": "#ffffff", "on-surface": "var(--gm-on-surface)", "surface-container-low": "var(--gm-surface-low)",
+          "on-primary": "var(--gm-on-primary)", "on-background": "var(--gm-on-primary)", "background": "var(--gm-bg-elevated)", "outline-variant": "var(--gm-outline-variant)",
+          "surface-container-lowest": "var(--gm-surface-lowest)", "surface": "var(--gm-bg-elevated)", "primary": "var(--gm-primary)",
+          "outline": "#76777d", "success": "#1e7d32"
+        },
+        "fontFamily": { "body-md": ["Inter"], "data-mono": ["IBM Plex Sans"], "headline-md": ["Inter"], "label-md": ["Inter"] },
+        "fontSize": {
+          "body-md": ["16px", {"lineHeight": "24px", "fontWeight": "400"}],
+          "headline-md": ["24px", {"lineHeight": "32px", "fontWeight": "600"}],
+          "label-md": ["14px", {"lineHeight": "20px", "fontWeight": "500"}]
+        }
+      } } }
+    </script>
+<style>
+    html { font-size: 87.5%; }
+    .material-symbols-outlined { font-variation-settings: 'FILL' 0, 'wght' 400; font-size: 18px; }
+</style>
+<style> body { min-height: max(884px, 100dvh); }
+  .gm-chk { appearance: none; -webkit-appearance: none; width: 20px; height: 20px; flex: none; border: 1.5px solid var(--gm-on-surface-variant, #555); border-radius: 4px; background: transparent; cursor: pointer; }
+  .gm-chk:checked { background: #000; border-color: #000; }
+</style>
+</head>
+<body class="bg-background text-on-background font-body-md">
+<header class="bg-surface-container-lowest text-primary border-b border-outline-variant z-50 sticky top-0">
+<div class="flex justify-between items-center px-4 w-full h-16">
+<div class="flex items-center gap-4">
+<button onclick="gmSmartBack('index-ar.html')" class="cursor-pointer p-2 hover:bg-surface-container-low rounded-full flex items-center justify-center">
+<span class="material-symbols-outlined" style="font-variation-settings: 'FILL' 0, 'wght' 700; font-size: 28px;">arrow_forward</span>
+</button>
+<h1 class="font-headline-md text-headline-md font-bold">الدفتر والقوائم المالية</h1>
+</div>
+<button onclick="gmOpenTimezonePicker()" class="w-9 h-9 rounded-full border border-outline-variant flex items-center justify-center active:scale-90 transition-all" title="المنطقة الزمنية للعرض">
+<span class="material-symbols-outlined text-primary text-[18px]">schedule</span>
+</button>
+</div>
+</header>
+<main class="pb-32 max-w-md lg:max-w-5xl mx-auto px-4 lg:px-8">
+<div id="loading-state" class="py-16 text-center text-on-surface-variant text-sm">جارِ التحميل...</div>
+<div id="no-access" class="hidden py-16 text-center text-error text-sm">ليس لديك صلاحية لعرض التقارير المالية.</div>
+<div id="page-content" class="hidden py-6 flex flex-col gap-4">
+  <p id="start-note" class="hidden text-[13px] rounded-lg border border-outline-variant p-3"></p>
+  <div class="grid grid-cols-2 lg:grid-cols-4 gap-2 items-end">
+    <label class="text-[12px] text-on-surface-variant flex flex-col gap-1">من تاريخ<input id="f-from" type="date" dir="ltr" class="h-11 rounded-lg border border-outline-variant bg-transparent px-2 text-[14px]"></label>
+    <label class="text-[12px] text-on-surface-variant flex flex-col gap-1">إلى تاريخ<input id="f-to" type="date" dir="ltr" class="h-11 rounded-lg border border-outline-variant bg-transparent px-2 text-[14px]"></label>
+    <button id="f-go" type="button" class="h-11 rounded-lg bg-primary text-on-primary text-[13px] font-semibold col-span-2 lg:col-span-1">عرض</button>
+  </div>
+  <div role="tablist" class="flex gap-1 overflow-x-auto">
+    <button role="tab" data-tab="tb" class="gm-tab h-10 px-3 rounded-lg text-[13px] font-semibold whitespace-nowrap">ميزان المراجعة</button>
+    <button role="tab" data-tab="pl" class="gm-tab h-10 px-3 rounded-lg text-[13px] font-semibold whitespace-nowrap">قائمة الدخل</button>
+    <button role="tab" data-tab="bs" class="gm-tab h-10 px-3 rounded-lg text-[13px] font-semibold whitespace-nowrap">الميزانية</button>
+    <button role="tab" data-tab="rv" class="gm-tab h-10 px-3 rounded-lg text-[13px] font-semibold whitespace-nowrap">للمراجعة <span id="rv-count" class="font-data-mono"></span></button>
+  </div>
+  <p id="page-error" class="hidden text-[12px] text-error" role="alert"></p>
+  <section id="out" class="bg-surface-container-lowest border border-outline-variant rounded-xl p-3 overflow-x-auto"></section>
+</div>
+</main>
+<style>
+  .gm-tab { border: 1px solid var(--gm-outline-variant, #d8c9a3); }
+  .gm-tab[aria-selected="true"] { background: var(--gm-primary, #8a6a1f); color: var(--gm-on-primary, #fff); border-color: transparent; }
+  .gl-t { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .gl-t th { text-align: start; font-size: 11px; color: var(--gm-on-surface-variant, #6b5f45); font-weight: 600; padding: 6px 4px; border-bottom: 1px solid var(--gm-outline-variant, #d8c9a3); white-space: nowrap; }
+  .gl-t td { padding: 7px 4px; border-bottom: 1px solid var(--gm-outline-variant, #ece2c9); }
+  .gl-t td.n { font-family: 'Times New Roman', serif; text-align: end; white-space: nowrap; direction: ltr; }
+  .gl-t tr.tot td { font-weight: 700; border-top: 2px solid var(--gm-outline-variant, #d8c9a3); }
+  .gl-t tr.grp td { font-weight: 700; padding-top: 12px; }
+</style>
+<script>
+let rows = [], tab = 'tb', startDate = '2027-01-01', price24 = 0;
+const fmt = v => gmMoney(Math.abs(v) < 0.005 ? 0 : v);
+const fmtG = v => (Math.abs(v) < 0.0005 ? 0 : v).toLocaleString('en-US', { minimumFractionDigits: 3, maximumFractionDigits: 3 });
+const TYPE_TITLE = { asset: 'الأصول', liability: 'الخصوم', equity: 'حقوق الملكية', revenue: 'الإيرادات', expense: 'المصاريف' };
+
+function showError(m) { const el = document.getElementById('page-error'); el.textContent = m || ''; el.classList.toggle('hidden', !m); }
+const leafRows = () => rows.filter(r => r.parent_id);
+const movement = r => Number(r.debit) - Number(r.credit);
+
+function renderTB() {
+  const list = leafRows().filter(r => [r.opening, r.debit, r.credit, r.closing, r.gold_closing].some(v => Math.abs(Number(v)) > 0.0005));
+  if (!list.length) return '<p class="text-[13px] text-on-surface-variant py-6 text-center">لا توجد قيود في هذه الفترة.</p>';
+  let td = 0, tc = 0;
+  const body = list.map(r => { td += Number(r.debit); tc += Number(r.credit);
+    return `<tr><td class="font-data-mono">${gmEscapeHtml(r.code)}</td><td>${gmEscapeHtml(r.name)}</td><td class="n">${fmt(r.opening)}</td><td class="n">${fmt(r.debit)}</td><td class="n">${fmt(r.credit)}</td><td class="n">${fmt(r.closing)}</td><td class="n">${fmtG(r.gold_closing)}</td></tr>`; }).join('');
+  return `<table class="gl-t"><thead><tr><th>الرقم</th><th>الحساب</th><th>أول المدة</th><th>مدين</th><th>دائن</th><th>الرصيد</th><th>ذهب ع24 (غ)</th></tr></thead><tbody>${body}
+    <tr class="tot"><td></td><td>المجموع</td><td></td><td class="n">${fmt(td)}</td><td class="n">${fmt(tc)}</td><td></td><td></td></tr></tbody></table>
+    <p class="text-[11px] text-on-surface-variant mt-2">الرصيد الموجب = مدين، السالب = دائن. مجموع المدين يساوي مجموع الدائن دائماً.</p>`;
+}
+
+function renderPL() {
+  const rev = leafRows().filter(r => r.type === 'revenue' && Math.abs(movement(r)) > 0.005);
+  const exp = leafRows().filter(r => r.type === 'expense' && Math.abs(movement(r)) > 0.005);
+  const tRev = rev.reduce((a, r) => a - movement(r), 0), tExp = exp.reduce((a, r) => a + movement(r), 0);
+  const line = (r, v) => `<tr><td>${gmEscapeHtml(r.name)}</td><td class="n">${fmt(v)}</td></tr>`;
+  return `<table class="gl-t"><tbody>
+    <tr class="grp"><td>الإيرادات</td><td></td></tr>${rev.map(r => line(r, -movement(r))).join('') || '<tr><td colspan="2">—</td></tr>'}
+    <tr class="tot"><td>مجموع الإيرادات</td><td class="n">${fmt(tRev)}</td></tr>
+    <tr class="grp"><td>المصاريف والتكاليف</td><td></td></tr>${exp.map(r => line(r, movement(r))).join('') || '<tr><td colspan="2">—</td></tr>'}
+    <tr class="tot"><td>مجموع المصاريف</td><td class="n">${fmt(tExp)}</td></tr>
+    <tr class="tot"><td>صافي الربح</td><td class="n ${tRev - tExp < 0 ? 'text-error' : ''}">${fmt(tRev - tExp)}</td></tr>
+  </tbody></table>
+  <p class="text-[11px] text-on-surface-variant mt-2">الربح هنا محسوب بنفس قواعد البرنامج: قيمة الذهب بسعر يوم البيع، وربح الكسر، وربح المصنعية وفرق الذهب مع التجار، والخصومات، والخياس، والمصاريف.</p>`;
+}
+
+function renderBS() {
+  const leaves = leafRows();
+  const sec = type => leaves.filter(r => r.type === type && Math.abs(Number(r.closing)) > 0.005);
+  const profit = -leaves.filter(r => r.type === 'revenue' || r.type === 'expense').reduce((a, r) => a + Number(r.closing), 0);
+  const sign = type => type === 'asset' ? 1 : -1;
+  let html = '<table class="gl-t"><tbody>', totals = {};
+  ['asset', 'liability', 'equity'].forEach(t => {
+    const list = sec(t);
+    totals[t] = list.reduce((a, r) => a + sign(t) * Number(r.closing), 0) + (t === 'equity' ? profit : 0);
+    html += `<tr class="grp"><td>${TYPE_TITLE[t]}</td><td></td></tr>` + list.map(r => `<tr><td>${gmEscapeHtml(r.name)}</td><td class="n">${fmt(sign(t) * Number(r.closing))}</td></tr>`).join('')
+      + (t === 'equity' ? `<tr><td>أرباح الفترة حتى تاريخه</td><td class="n">${fmt(profit)}</td></tr>` : '')
+      + `<tr class="tot"><td>مجموع ${TYPE_TITLE[t]}</td><td class="n">${fmt(totals[t])}</td></tr>`;
+  });
+  html += `<tr class="tot"><td>الخصوم + حقوق الملكية</td><td class="n">${fmt(totals.liability + totals.equity)}</td></tr></tbody></table>`;
+  // gold held vs. its book value
+  const gp = leaves.find(r => r.system_key === 'gold_position');
+  if (gp && price24) {
+    const held = -Number(gp.gold_closing), book = Number(gp.closing), market = held * price24;
+    html += `<div class="mt-3 rounded-lg border border-outline-variant p-3 text-[12px] flex flex-col gap-1">
+      <p class="font-semibold">الذهب المحتفظ به (مخزون + تجار + زبائن): <span class="font-data-mono" dir="ltr">${fmtG(held)}</span> غ عيار 24</p>
+      <p>قيمته الدفترية في «مركز الذهب»: <span class="font-data-mono" dir="ltr">${fmt(book)}</span></p>
+      <p>قيمته بسعر اليوم (${gmMoney(price24)} للغرام): <span class="font-data-mono" dir="ltr">${fmt(market)}</span></p>
+      <p class="${market - book < 0 ? 'text-error' : ''}">فرق تقييم غير محقق: <span class="font-data-mono" dir="ltr">${fmt(market - book)}</span></p></div>`;
+  }
+  return html;
+}
+
+async function renderRV() {
+  const to = document.getElementById('f-to').value, from = document.getElementById('f-from').value;
+  const [errs, susp] = await Promise.all([
+    goldmindClient.from('gl_post_errors').select('source_table, message, created_at').eq('store_id', GOLDMIND_STORE_ID).order('created_at', { ascending: false }).limit(200),
+    goldmindClient.from('gl_lines').select('debit, credit, memo, entry:entry_id!inner(entry_date, source_table, memo)')
+      .eq('store_id', GOLDMIND_STORE_ID).eq('account_id', (rows.find(r => r.system_key === 'suspense') || {}).account_id || '00000000-0000-0000-0000-000000000000')
+      .gte('entry.entry_date', from).lte('entry.entry_date', to).limit(300)
+  ]);
+  const SRC = { invoices: 'فاتورة', cash_movements: 'حركة صندوق', trader_movements: 'حركة تاجر', customer_debts: 'حركة زبون', expense_entries: 'مصروف', gold_loss_log: 'خياس', stock_voucher_lines: 'سند بضاعة', opening: 'القيد الافتتاحي' };
+  const e = errs.data || [], s = (susp.data || []).sort((a, b) => (b.entry.entry_date || '').localeCompare(a.entry.entry_date || ''));
+  return `<h2 class="font-bold text-[14px] mb-2">عمليات لم تُرحَّل (${e.length})</h2>`
+    + (e.length ? `<table class="gl-t"><thead><tr><th>النوع</th><th>السبب</th><th>الوقت</th></tr></thead><tbody>${e.map(x => `<tr><td>${SRC[x.source_table] || gmEscapeHtml(x.source_table)}</td><td>${gmEscapeHtml(x.message || '')}</td><td class="n">${gmFormatDateTime(x.created_at)}</td></tr>`).join('')}</tbody></table>`
+      : '<p class="text-[12px] text-on-surface-variant mb-3">لا يوجد — كل العمليات مرحّلة.</p>')
+    + `<h2 class="font-bold text-[14px] mt-4 mb-2">الحساب الوسيط — حركات بحاجة لتصنيف (${s.length})</h2>`
+    + (s.length ? `<table class="gl-t"><thead><tr><th>التاريخ</th><th>المصدر</th><th>البيان</th><th>المبلغ</th></tr></thead><tbody>${s.map(x => `<tr><td class="n">${x.entry.entry_date}</td><td>${SRC[x.entry.source_table] || ''}</td><td>${gmEscapeHtml(x.memo || x.entry.memo || '')}</td><td class="n">${fmt(Number(x.debit) - Number(x.credit))}</td></tr>`).join('')}</tbody></table>`
+      : '<p class="text-[12px] text-on-surface-variant">لا يوجد.</p>')
+    + '<p class="text-[11px] text-on-surface-variant mt-3">الحساب الوسيط يجمع حركات لم يعرف البرنامج حسابها المقابل (مثل دفعة لتاجر بدون حركة صندوق). يجب أن يكون رصيده صفراً عند إقفال الشهر.</p>';
+}
+
+async function render() {
+  document.querySelectorAll('.gm-tab').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === tab)));
+  const out = document.getElementById('out');
+  if (tab === 'rv') { out.innerHTML = '<p class="text-[12px] py-4 text-center">جارِ التحميل...</p>'; out.innerHTML = await renderRV(); return; }
+  out.innerHTML = tab === 'tb' ? renderTB() : tab === 'pl' ? renderPL() : renderBS();
+}
+
+async function load() {
+  showError('');
+  const from = document.getElementById('f-from').value, to = document.getElementById('f-to').value;
+  if (!from || !to || from > to) return showError('اختر فترة صحيحة.');
+  const { data, error } = await goldmindClient.rpc('gm_gl_trial_balance', { p_store: GOLDMIND_STORE_ID, p_from: from, p_to: to });
+  if (error) return showError('تعذّر تحميل الدفتر: ' + error.message);
+  rows = data || [];
+  const { count } = await goldmindClient.from('gl_post_errors').select('id', { count: 'exact', head: true }).eq('store_id', GOLDMIND_STORE_ID);
+  document.getElementById('rv-count').textContent = count ? '(' + count + ')' : '';
+  render();
+}
+
+document.querySelectorAll('.gm-tab').forEach(b => b.addEventListener('click', () => { tab = b.dataset.tab; render(); }));
+document.getElementById('f-go').addEventListener('click', load);
+
+(async function () {
+  const session = await requireGoldMindSession('login-entry-ar.html');
+  if (!session) return;
+  const [{ data: staffRow }, { data: storeRow }, { data: p24 }] = await Promise.all([
+    goldmindClient.from('staff').select('role, permissions').eq('id', GOLDMIND_STAFF_ID).maybeSingle(),
+    goldmindClient.from('stores').select('gl_start_date').eq('id', GOLDMIND_STORE_ID).maybeSingle(),
+    goldmindClient.from('gold_prices').select('price_per_gram').eq('store_id', GOLDMIND_STORE_ID).eq('karat', 24).maybeSingle()
+  ]);
+  document.getElementById('loading-state').classList.add('hidden');
+  const ok = staffRow && (staffRow.role === 'owner' || (staffRow.permissions || {}).view_reports === true);
+  if (!ok) { document.getElementById('no-access').classList.remove('hidden'); return; }
+  document.getElementById('page-content').classList.remove('hidden');
+  startDate = (storeRow && storeRow.gl_start_date) || startDate;
+  price24 = Number(p24 && p24.price_per_gram) || 0;
+  const today = new Date(), iso = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  const monthStart = iso(new Date(today.getFullYear(), today.getMonth(), 1));
+  document.getElementById('f-from').value = monthStart < startDate ? startDate : monthStart;
+  document.getElementById('f-to').value = iso(today) < startDate ? startDate : iso(today);
+  if (iso(today) < startDate) {
+    const n = document.getElementById('start-note');
+    n.textContent = 'يبدأ الدفتر في ' + startDate + '. من ذلك اليوم يُرحَّل كل بيع وشراء وسند ومصروف تلقائياً، ويُبنى القيد الافتتاحي من أرصدتك في الساعة 12:05 صباحاً.';
+    n.classList.remove('hidden');
+  }
+  load();
+})();
+</script>
+<script>
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => { navigator.serviceWorker.register('service-worker.js').catch(() => {}); });
+}
+</script>
+</body></html>

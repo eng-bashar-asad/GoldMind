@@ -64,6 +64,7 @@
       ['theme-picker-ar.html', 'palette', 'مظهر التطبيق'],
       ['account-security-ar.html', 'lock', 'الأمان وكلمة المرور'],
       ['fiscal-year-close-ar.html', 'event_repeat', 'إقفال الفترات', 'close_period'],
+      ['gl-reports-ar.html', 'balance', 'الدفتر والقوائم المالية', 'view_reports'],
       ['chart-of-accounts-ar.html', 'account_tree', 'دليل الحسابات', 'view_reports|manage_accounts'],
       ['backups-ar.html', 'backup', 'النسخ الاحتياطية', 'owner_only_backups'],
       ['subscription-ar.html', 'workspace_premium', 'الاشتراك', 'manage_subscription'],
