@@ -93,8 +93,61 @@ const GM_SNAPSHOT_URL = 'https://gm-snapshot.local/';
 function gmIsNetworkError(e) {
     return !navigator.onLine || /Failed to fetch|NetworkError|Network request failed|Load failed|fetch failed/i.test(String(e && (e.message || e)));
 }
+// ---- Reason for deletes (accounting plan phase 1, بشار 2026-12-05) ----
+// Deleting a money/stock record asks for a reason once; it travels as header x-gm-reason
+// (base64 UTF-8) and the audit_log trigger stores it next to the deleted row's full data.
+// The reason stays valid for 2 minutes so one action that deletes several rows asks once.
+const GM_REASON_TTL = 120000;
+const GM_REASON_DELETE = /\/rest\/v1\/(traders|trader_movements|customers|pieces|gold_stock_lots|cash_movements|expense_entries|customer_deposits|customer_debts|stock_vouchers|stock_voucher_lines|invoices|payroll_payments|gold_loss_log)(\?|$)/;
+const GM_REASON_RPC = /\/rest\/v1\/rpc\/(cancel_invoice|delete_last_sale_invoice|delete_expense|cancel_gold_loss|revert_gift)(\?|$)/;
+let gmReasonState = null;
+function gmSetReason(text) { gmReasonState = text ? { text: String(text).slice(0, 500), at: Date.now() } : null; }
+function gmFreshReason() { return gmReasonState && Date.now() - gmReasonState.at < GM_REASON_TTL ? gmReasonState.text : null; }
+function gmAskReason(title) {
+    return new Promise(function (resolve) {
+        const wrap = document.createElement('div');
+        wrap.setAttribute('role', 'dialog');
+        wrap.setAttribute('aria-modal', 'true');
+        wrap.setAttribute('data-gm-reason', '');
+        wrap.style.cssText = 'position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:16px;direction:rtl';
+        wrap.innerHTML = '<div style="background:var(--gm-surface-lowest,#fffaf0);color:var(--gm-on-surface,#1f1a10);border:1px solid var(--gm-outline-variant,#d8c9a3);border-radius:16px;width:100%;max-width:420px;padding:18px;font-family:Arial,sans-serif">'
+            + '<p style="font-weight:700;font-size:16px;margin:0 0 6px"></p>'
+            + '<p style="font-size:12px;opacity:.75;margin:0 0 10px">يُحفظ السبب مع نسخة كاملة من البيانات المحذوفة في سجل النشاط.</p>'
+            + '<textarea rows="3" maxlength="500" style="width:100%;border:1px solid var(--gm-outline-variant,#d8c9a3);border-radius:10px;padding:10px;font-size:14px;background:transparent;color:inherit" placeholder="مثال: إدخال مكرر، خطأ في الوزن…"></textarea>'
+            + '<p data-err style="color:#ba1a1a;font-size:12px;min-height:16px;margin:4px 0"></p>'
+            + '<div style="display:flex;gap:8px;justify-content:flex-start">'
+            + '<button type="button" data-ok style="min-height:44px;padding:0 18px;border-radius:10px;border:0;background:var(--gm-primary,#8a6a1f);color:var(--gm-on-primary,#fff);font-weight:700">متابعة</button>'
+            + '<button type="button" data-no style="min-height:44px;padding:0 18px;border-radius:10px;border:1px solid var(--gm-outline-variant,#d8c9a3);background:transparent;color:inherit">إلغاء</button>'
+            + '</div></div>';
+        wrap.querySelector('p').textContent = title || 'سبب الحذف';
+        const ta = wrap.querySelector('textarea');
+        function done(v) { wrap.remove(); resolve(v); }
+        wrap.querySelector('[data-ok]').onclick = function () {
+            const v = ta.value.trim();
+            if (v.length < 3) { wrap.querySelector('[data-err]').textContent = 'اكتب سبباً واضحاً (3 أحرف على الأقل).'; ta.focus(); return; }
+            done(v);
+        };
+        wrap.querySelector('[data-no]').onclick = function () { done(null); };
+        wrap.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') done(null); });
+        document.body.appendChild(wrap);
+        ta.focus();
+    });
+}
+function gmB64Utf8(s) { return btoa(unescape(encodeURIComponent(s))); }
+
 async function gmFetch(input, init) {
     let req = new Request(input, init);
+    if (req.url.indexOf('/rest/v1/') !== -1 && req.method !== 'GET') {
+        const needsReason = (req.method === 'DELETE' && GM_REASON_DELETE.test(req.url))
+            || (req.method === 'POST' && GM_REASON_RPC.test(req.url));
+        if (needsReason && !gmFreshReason() && typeof document !== 'undefined') {
+            const r = await gmAskReason();
+            if (!r) throw new Error('أُلغيت العملية — لم يُكتب سبب الحذف.');
+            gmSetReason(r);
+        }
+        const reason = gmFreshReason();
+        if (reason) req = new Request(req, { headers: (function (h) { h.set('x-gm-reason', gmB64Utf8(reason)); return h; })(new Headers(req.headers)) });
+    }
     if (window.gmOpDate && req.method !== 'GET' && req.url.indexOf('/rest/v1/') !== -1) {
         req = new Request(req, { headers: (function (h) { h.set('x-gm-op-date', window.gmOpDate); return h; })(new Headers(req.headers)) });
     }

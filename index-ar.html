@@ -696,7 +696,7 @@
 </style>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js" integrity="sha384-TcHRA3zBbn+Lexh5n+Oil4guNPOS3rjNDpGRAN46u/s/mB2IZ50ceC6TYDU2yvgK" crossorigin="anonymous"></script>
-<script src="supabase-config.js?v=68"></script>
+<script src="supabase-config.js?v=69"></script>
 <script src="gm-logo.js?v=2" defer></script>
 <script src="gm-biometric.js?v=3"></script>
 <script src="gm-home-charts.js?v=3" defer></script>
@@ -2244,6 +2244,24 @@ body.gm-drawer-open main.gm-pushable{transform:translateX(-46px) scale(.92);filt
                 banner.classList.add('flex');
             }
 
+            // Month-close reminder (owner / 'close_period'): the previous month is closed
+            // during the first week of the next one (بشار 2026-12-05).
+            if (!(fiscalResult && fiscalResult.length) && hasPerm('close_period')) {
+                const now = new Date();
+                const prevEnd = new Date(now.getFullYear(), now.getMonth(), 0);
+                const prevEndIso = prevEnd.getFullYear() + '-' + String(prevEnd.getMonth() + 1).padStart(2, '0') + '-' + String(prevEnd.getDate()).padStart(2, '0');
+                goldmindClient.from('period_locks').select('locked_until').eq('store_id', GOLDMIND_STORE_ID).maybeSingle().then(({ data: lock, error: lockErr }) => {
+                    if (lockErr || (lock && lock.locked_until >= prevEndIso)) return;
+                    const monthName = prevEnd.toLocaleDateString('ar-EG-u-nu-latn', { month: 'long', year: 'numeric' });
+                    document.getElementById('fiscalYearBannerText').textContent = now.getDate() <= 7
+                        ? 'موعد إقفال شهر ' + monthName + ' — خلال أول أسبوع من الشهر. اضغط للإقفال'
+                        : 'تأخّر إقفال شهر ' + monthName + ' — اضغط للإقفال';
+                    const banner = document.getElementById('fiscalYearBanner');
+                    banner.classList.remove('hidden');
+                    banner.classList.add('flex');
+                });
+            }
+
             const cashboxTotalsByCurrency = {};
             (cashboxEntries || []).forEach(e => {
                 const cur = e.currency || baseCurrency;
@@ -2558,7 +2576,7 @@ body.gm-drawer-open main.gm-pushable{transform:translateX(-46px) scale(.92);filt
         { label: 'الموظفون والصلاحيات', href: 'staff-permissions-ar.html', icon: 'badge', keywords: 'موظف صلاحية دعوة staff permission invite' },
         { label: 'الرواتب والموارد البشرية', href: 'payroll-ar.html', icon: 'payments', keywords: 'راتب رواتب موظفين موارد بشرية payroll salary hr' },
         { label: 'سجل الموظفين والإجازات', href: 'hr-employees-ar.html', icon: 'badge', keywords: 'موظفين اجازة اجازات employee leave vacation hr' },
-        { label: 'إغلاق السنة المالية', href: 'fiscal-year-close-ar.html', icon: 'event_repeat', keywords: 'سنة مالية اغلاق fiscal year close' },
+        { label: 'إقفال الفترات والسنة المالية', href: 'fiscal-year-close-ar.html', icon: 'event_repeat', keywords: 'سنة مالية اغلاق اقفال شهر فترة fiscal year close period lock' },
         { label: 'إعدادات المحل', href: 'settings-ar.html', icon: 'settings', keywords: 'اعدادات settings' },
         { label: 'مظهر التطبيق', href: 'theme-picker-ar.html', icon: 'palette', keywords: 'ثيم لون مظهر theme color' },
         { label: 'الأمان وكلمة المرور', href: 'account-security-ar.html', icon: 'lock', keywords: 'أمان كلمة مرور password security' },

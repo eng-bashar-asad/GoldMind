@@ -8,10 +8,10 @@
 <meta name="apple-mobile-web-app-capable" content="yes"/>
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
 <meta content="width=device-width, initial-scale=1.0" name="viewport"/>
-<title>إغلاق السنة المالية | GoldMind</title>
+<title>إقفال الفترات | GoldMind</title>
 <script src="https://cdn.tailwindcss.com/3.4.17?plugins=forms@0.5.10,container-queries@0.1.1"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js" integrity="sha384-TcHRA3zBbn+Lexh5n+Oil4guNPOS3rjNDpGRAN46u/s/mB2IZ50ceC6TYDU2yvgK" crossorigin="anonymous"></script>
-<script src="supabase-config.js?v=68"></script>
+<script src="supabase-config.js?v=69"></script>
 <script src="theme.js?v=117"></script>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet"/>
 <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet"/>
@@ -36,7 +36,10 @@
     html { font-size: 87.5%; }
     .material-symbols-outlined { font-variation-settings: 'FILL' 0, 'wght' 400; font-size: 18px; }
 </style>
-<style> body { min-height: max(884px, 100dvh); } </style>
+<style> body { min-height: max(884px, 100dvh); }
+  .gm-chk { appearance: none; -webkit-appearance: none; width: 20px; height: 20px; flex: none; border: 1.5px solid var(--gm-on-surface-variant, #555); border-radius: 4px; background: transparent; cursor: pointer; }
+  .gm-chk:checked { background: #000; border-color: #000; }
+</style>
 </head>
 <body class="bg-background text-on-background font-body-md">
 <header class="bg-surface-container-lowest text-primary border-b border-outline-variant z-50 sticky top-0">
@@ -45,7 +48,7 @@
 <button onclick="gmSmartBack('index-ar.html')" class="cursor-pointer p-2 hover:bg-surface-container-low rounded-full flex items-center justify-center">
 <span class="material-symbols-outlined" style="font-variation-settings: 'FILL' 0, 'wght' 700; font-size: 28px;">arrow_forward</span>
 </button>
-<h1 class="font-headline-md text-headline-md font-bold">إغلاق السنة المالية</h1>
+<h1 class="font-headline-md text-headline-md font-bold">إقفال الفترات</h1>
 </div>
 <button onclick="gmOpenTimezonePicker()" class="w-9 h-9 rounded-full border border-outline-variant flex items-center justify-center active:scale-90 transition-all" title="المنطقة الزمنية للعرض">
 <span class="material-symbols-outlined text-primary text-[18px]">schedule</span>
@@ -55,11 +58,37 @@
 <main class="pb-32 max-w-md lg:max-w-6xl mx-auto px-4 lg:px-8">
 
 <div id="loading-state" class="py-16 text-center text-on-surface-variant text-sm">جارِ التحميل...</div>
-<div id="no-access" class="hidden py-16 text-center text-error text-sm">هذا الإجراء متاح فقط لمالك الشركة.</div>
+<div id="no-access" class="hidden py-16 text-center text-error text-sm">إقفال الفترات متاح للمالك أو لموظف لديه صلاحية «إقفال الشهر المحاسبي».</div>
 
 <div id="page-content" class="hidden py-6 flex flex-col gap-5">
 
-<p class="text-[11px] text-outline">إغلاق السنة المالية إجراء يدوي بالكامل — يجب إجراء كل تعديلات المخزون والفواتير المتأخرة قبل إغلاقها. بعد الإغلاق يُحفظ ملخص دائم للسنة، ويعود ترقيم الفواتير تلقائياً إلى ١ مع بداية كل سنة (بمعزل عن الإغلاق).</p>
+<section class="bg-surface-container-lowest border border-outline-variant rounded-xl p-4 flex flex-col gap-3" aria-labelledby="month-title">
+  <div class="flex items-center justify-between gap-2">
+    <h2 id="month-title" class="font-bold text-[16px]">إقفال الشهر</h2>
+    <span id="lock-status" class="text-[12px] font-semibold"></span>
+  </div>
+  <p class="text-[12px] text-on-surface-variant">يُقفل الشهر خلال أول أسبوع من الشهر التالي. بعد الإقفال لا يمكن إضافة أو تعديل أو حذف أي حركة بتاريخ داخله؛ أي تصحيح يُسجَّل بحركة عكسية بتاريخ اليوم.</p>
+  <div id="month-picker-wrap" class="flex flex-col gap-1">
+    <label for="month-select" class="text-[12px] text-on-surface-variant">الشهر المراد إقفاله</label>
+    <select id="month-select" class="h-11 rounded-lg border border-outline-variant bg-transparent px-3 text-[14px]"></select>
+    <p id="month-skip-note" class="hidden text-[11px] text-error">سيُقفل هذا الشهر وكل الأشهر غير المقفلة قبله.</p>
+  </div>
+  <div id="month-summary" class="grid grid-cols-2 lg:grid-cols-4 gap-2"></div>
+  <div class="flex flex-col gap-2" id="month-checks">
+    <p class="text-[12px] font-semibold">قبل الإقفال تأكد من:</p>
+    <label class="flex items-center gap-3 min-h-[44px] text-[13px]"><input type="checkbox" class="gm-chk" data-chk> طابقت رصيد الصندوق مع النقد الفعلي</label>
+    <label class="flex items-center gap-3 min-h-[44px] text-[13px]"><input type="checkbox" class="gm-chk" data-chk> راجعت الفواتير غير المدققة لهذا الشهر</label>
+    <label class="flex items-center gap-3 min-h-[44px] text-[13px]"><input type="checkbox" class="gm-chk" data-chk> راجعت وسيط التعديل وسجل خياس الذهب</label>
+    <label class="flex items-center gap-3 min-h-[44px] text-[13px]"><input type="checkbox" class="gm-chk" data-chk> جهّزت بيانات إقرار الضريبة إن كان مستحقاً</label>
+  </div>
+  <p id="month-error" class="hidden text-[12px] text-error" role="alert"></p>
+  <button id="lock-btn" type="button" disabled class="w-full h-11 bg-primary text-on-primary rounded-lg text-sm font-semibold disabled:opacity-40">إقفال الشهر</button>
+  <button id="unlock-btn" type="button" class="hidden w-full h-11 border border-error text-error rounded-lg text-sm font-semibold">فتح آخر شهر مقفل (للمالك)</button>
+  <p id="nothing-to-lock" class="hidden text-[12px] text-on-surface-variant">كل الأشهر المنتهية مقفلة. الشهر التالي يُقفل بعد انتهائه.</p>
+</section>
+
+<h2 class="font-bold text-[16px]">السنة المالية</h2>
+<p class="text-[11px] text-outline">إغلاق السنة المالية إجراء يدوي بالكامل — يجب إجراء كل تعديلات المخزون والفواتير المتأخرة قبل إغلاقها. بعد الإغلاق يُحفظ ملخص دائم للسنة وتُقفل كل حركاتها، ويعود ترقيم الفواتير تلقائياً إلى ١ مع بداية كل سنة (بمعزل عن الإغلاق).</p>
 
 <div id="years-list" class="lg:grid lg:grid-cols-2 flex flex-col gap-4"></div>
 
@@ -103,14 +132,126 @@ async function closeYear(storeId, year) {
   await load();
 }
 
+// ---- Monthly period lock (accounting plan phase 2) ----
+const pad2 = n => String(n).padStart(2, '0');
+const isoDay = d => d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+const monthEnd = (y, m) => new Date(y, m + 1, 0);           // m: 0-based
+const monthLabel = d => d.toLocaleDateString('ar-EG-u-nu-latn', { month: 'long', year: 'numeric' });
+let currentLock = null, isOwnerUser = false, firstMonth = null;
+
+// A month's boundaries in Dubai time, as ISO timestamps for created_at filters.
+function monthRange(endIso) {
+  const [y, m] = endIso.split('-').map(Number);
+  return { from: y + '-' + pad2(m) + '-01T00:00:00+04:00', to: isoDay(new Date(y, m, 1)) + 'T00:00:00+04:00' };
+}
+
+async function renderMonthSummary(endIso) {
+  const box = document.getElementById('month-summary');
+  box.innerHTML = '<p class="col-span-2 text-[12px] text-on-surface-variant">جارِ حساب ملخص الشهر...</p>';
+  const r = monthRange(endIso);
+  const inMonth = q => q.eq('store_id', GOLDMIND_STORE_ID).gte('created_at', r.from).lt('created_at', r.to);
+  const [sales, unaudited, expenses, losses] = await Promise.all([
+    gmFetchAllRows(() => inMonth(goldmindClient.from('invoices').select('total_amount')).eq('type', 'sale').neq('status', 'cancelled').order('id')),
+    inMonth(goldmindClient.from('invoices').select('id', { count: 'exact', head: true })).is('audited_at', null).neq('status', 'cancelled'),
+    gmFetchAllRows(() => inMonth(goldmindClient.from('expense_entries').select('amount')).order('id')),
+    goldmindClient.from('gold_loss_log').select('id', { count: 'exact', head: true }).eq('store_id', GOLDMIND_STORE_ID).gte('happened_at', r.from).lt('happened_at', r.to).is('cancelled_at', null)
+  ]);
+  const salesRows = Array.isArray(sales) ? sales : (sales && sales.data) || [];
+  const expRows = Array.isArray(expenses) ? expenses : (expenses && expenses.data) || [];
+  const card = (label, value, warn) => `<div class="rounded-lg border ${warn ? 'border-error/50' : 'border-outline-variant'} p-3">
+      <p class="text-[11px] text-on-surface-variant">${label}</p><p class="font-data-mono font-bold text-[15px] ${warn ? 'text-error' : ''}">${value}</p></div>`;
+  const unauditedCount = unaudited.count || 0;
+  box.innerHTML = card('فواتير البيع', salesRows.length + ' — ' + gmMoney(salesRows.reduce((t, x) => t + Number(x.total_amount || 0), 0)))
+    + card('فواتير غير مدققة', unauditedCount, unauditedCount > 0)
+    + card('المصاريف', gmMoney(expRows.reduce((t, x) => t + Number(x.amount || 0), 0)))
+    + card('حالات خياس', losses.count || 0);
+}
+
+function lockableMonths() {
+  const now = new Date();
+  const lastEnd = monthEnd(now.getFullYear(), now.getMonth() - 1);
+  let d = currentLock ? new Date(currentLock + 'T00:00:00') : null;
+  let y, m;
+  if (d) { y = d.getFullYear(); m = d.getMonth() + 1; } else { y = firstMonth.getFullYear(); m = firstMonth.getMonth(); }
+  const list = [];
+  for (let e = monthEnd(y, m); e <= lastEnd; e = monthEnd(e.getFullYear(), e.getMonth() + 1)) list.push(e);
+  return list;
+}
+
+function resetChecks() {
+  document.querySelectorAll('[data-chk]').forEach(c => { c.checked = false; });
+  document.getElementById('lock-btn').disabled = true;
+}
+
+async function loadMonthSection() {
+  const { data: lock } = await goldmindClient.from('period_locks').select('locked_until').eq('store_id', GOLDMIND_STORE_ID).maybeSingle();
+  currentLock = lock ? lock.locked_until : null;
+  document.getElementById('lock-status').textContent = currentLock ? 'مقفلة حتى ' + currentLock : 'لا توجد فترة مقفلة';
+  document.getElementById('unlock-btn').classList.toggle('hidden', !(isOwnerUser && currentLock));
+
+  const months = lockableMonths();
+  const sel = document.getElementById('month-select');
+  const none = months.length === 0;
+  ['month-picker-wrap', 'month-summary', 'month-checks', 'lock-btn'].forEach(id => document.getElementById(id).classList.toggle('hidden', none));
+  document.getElementById('nothing-to-lock').classList.toggle('hidden', !none);
+  if (none) return;
+  // newest first; the oldest unlocked month is the usual pick
+  sel.innerHTML = months.slice().reverse().map(e => `<option value="${isoDay(e)}">${monthLabel(e)}</option>`).join('');
+  sel.value = isoDay(months[0]);
+  onMonthChange();
+}
+
+function onMonthChange() {
+  const sel = document.getElementById('month-select');
+  const months = lockableMonths();
+  document.getElementById('month-skip-note').classList.toggle('hidden', sel.value === isoDay(months[0]));
+  document.getElementById('lock-btn').textContent = 'إقفال شهر ' + monthLabel(new Date(sel.value + 'T00:00:00'));
+  resetChecks();
+  renderMonthSummary(sel.value);
+}
+
+async function lockMonth() {
+  const sel = document.getElementById('month-select');
+  const label = monthLabel(new Date(sel.value + 'T00:00:00'));
+  if (!confirm('إقفال ' + label + (sel.value !== isoDay(lockableMonths()[0]) ? ' وكل الأشهر قبله' : '') + '؟\nبعد الإقفال لا تُعدَّل حركاته إلا بفتحه من المالك.')) return;
+  const btn = document.getElementById('lock-btn'), err = document.getElementById('month-error');
+  err.classList.add('hidden');
+  btn.disabled = true;
+  const { error } = await goldmindClient.rpc('gm_lock_period', { p_store: GOLDMIND_STORE_ID, p_until: sel.value, p_note: 'إقفال ' + label });
+  if (error) { err.textContent = 'تعذّر الإقفال: ' + error.message; err.classList.remove('hidden'); btn.disabled = false; return; }
+  await loadMonthSection();
+}
+
+async function unlockLastMonth() {
+  const cur = new Date(currentLock + 'T00:00:00');
+  const prevEnd = monthEnd(cur.getFullYear(), cur.getMonth() - 1);
+  const newUntil = prevEnd >= firstMonth ? isoDay(prevEnd) : null;
+  const reason = await gmAskReason('سبب فتح شهر ' + monthLabel(cur));
+  if (!reason) return;
+  const err = document.getElementById('month-error');
+  err.classList.add('hidden');
+  const { error } = await goldmindClient.rpc('gm_unlock_period', { p_store: GOLDMIND_STORE_ID, p_until: newUntil, p_reason: reason });
+  if (error) { err.textContent = 'تعذّر الفتح: ' + error.message; err.classList.remove('hidden'); return; }
+  await loadMonthSection();
+}
+
+document.getElementById('month-select').addEventListener('change', onMonthChange);
+document.getElementById('lock-btn').addEventListener('click', lockMonth);
+document.getElementById('unlock-btn').addEventListener('click', unlockLastMonth);
+document.querySelectorAll('[data-chk]').forEach(c => c.addEventListener('change', () => {
+  document.getElementById('lock-btn').disabled = ![...document.querySelectorAll('[data-chk]')].every(x => x.checked);
+}));
+
 async function load() {
   const session = await requireGoldMindSession('login-entry-ar.html');
   if (!session) return;
 
-  const { data: staffRow } = await goldmindClient.from('staff').select('role').eq('id', GOLDMIND_STAFF_ID).maybeSingle();
+  const { data: staffRow } = await goldmindClient.from('staff').select('role, permissions').eq('id', GOLDMIND_STAFF_ID).maybeSingle();
   document.getElementById('loading-state').classList.add('hidden');
 
-  if (!staffRow || staffRow.role !== 'owner') {
+  isOwnerUser = !!(staffRow && staffRow.role === 'owner');
+  const canClose = isOwnerUser || !!(staffRow && staffRow.permissions && staffRow.permissions.close_period === true);
+  if (!canClose) {
     document.getElementById('no-access').classList.remove('hidden');
     return;
   }
@@ -118,6 +259,10 @@ async function load() {
 
   const { data: storeRow } = await goldmindClient.from('stores').select('created_at').eq('id', GOLDMIND_STORE_ID).maybeSingle();
   const startYear = storeRow ? new Date(storeRow.created_at).getFullYear() : new Date().getFullYear();
+  const created = storeRow ? new Date(storeRow.created_at) : new Date();
+  firstMonth = new Date(created.getFullYear(), created.getMonth(), 1);
+  await loadMonthSection();
+  if (!isOwnerUser) { document.getElementById('years-list').innerHTML = '<p class="text-[12px] text-on-surface-variant">إغلاق السنة المالية للمالك فقط.</p>'; return; }
   const currentYear = new Date().getFullYear();
 
   const { data: closures } = await goldmindClient.from('fiscal_year_closures').select('*').eq('store_id', GOLDMIND_STORE_ID);

@@ -34,7 +34,7 @@ function matches(row, key, expr) {
 }
 
 // db: { table: rows[] }, rpc: { name: (args) => ({status, body}) }
-async function install(page, { db = {}, rpc = {}, generic = false, realCdn = false, claims = null } = {}) {
+async function install(page, { db = {}, rpc = {}, generic = false, realCdn = false, claims = null, reason = 'سبب اختبار' } = {}) {
   const calls = [];
   // Playwright's offline mode doesn't stop routed requests, so we cut them here.
   const state = { offline: false };
@@ -47,7 +47,7 @@ async function install(page, { db = {}, rpc = {}, generic = false, realCdn = fal
     if (state.offline) return route.abort('internetdisconnected');
     const req = route.request(), url = new URL(req.url());
     const [, kind, name] = url.pathname.match(/^\/(rest\/v1\/rpc|rest\/v1|auth\/v1|storage\/v1)\/?([^/]*)/) || [];
-    calls.push({ method: req.method(), kind, name, url: req.url(), body: req.postData() });
+    calls.push({ method: req.method(), kind, name, url: req.url(), body: req.postData(), reason: req.headers()['x-gm-reason'] || null });
     if (kind === 'auth/v1') return route.fulfill({ json: name === 'user' ? fakeSession(claims).user : fakeSession(claims) });
     if (kind === 'rest/v1/rpc') {
       const h = rpc[name];
@@ -85,6 +85,16 @@ async function install(page, { db = {}, rpc = {}, generic = false, realCdn = fal
     localStorage.setItem('goldmind_last_activity', String(Date.now()));
     localStorage.setItem('gm_membership', JSON.stringify({ user, store, staff }));
   }, [fakeSession(claims), STORE, STAFF, USER]);
+  // The delete/edit reason dialog (gmAskReason) is answered automatically unless a test passes reason: null.
+  if (reason) await page.addInitScript(text => {
+    new MutationObserver(() => {
+      const ta = document.querySelector('[data-gm-reason] textarea');
+      if (!ta || ta.dataset.autoAnswered) return;
+      ta.dataset.autoAnswered = '1';
+      ta.value = text;
+      ta.closest('[data-gm-reason]').querySelector('[data-ok]').click();
+    }).observe(document, { childList: true, subtree: true });
+  }, reason);
   return calls;
 }
 

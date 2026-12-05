@@ -75,6 +75,13 @@ async function gmSaveInvoiceEdit(s) {
     if (newPaymentMethod === 'mixed' && mixCash + mixBank + later > newTotal + 0.009) return { error: 'المبلغ المدفوع (نقدي + فيزا) أكبر من إجمالي الفاتورة' };
   }
 
+  // Reason first, before any write, so a cancel never leaves a half-saved edit.
+  if (typeof gmAskReason === 'function' && typeof document !== 'undefined') {
+    const reason = await gmAskReason('سبب تعديل الفاتورة');
+    if (!reason) return { error: 'لم يُحفظ التعديل — يجب كتابة سبب التعديل.' };
+    gmSetReason(reason);
+  }
+
   // customer first (with the invoice's old amounts), so its remaining debt moves
   // to the new customer and any difference below is posted on the new one
   if (invoice.type === 'sale' && s.newCustomer && s.newCustomer.id && s.newCustomer.id !== invoice.customer_id) {

@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html class="light" dir="rtl" lang="ar"><head>
+<meta charset="utf-8"/>
+<link rel="manifest" href="manifest.json"/>
+<link rel="apple-touch-icon" href="apple-touch-icon.png"/>
+<meta name="theme-color" content="#0f172a"/>
+<meta name="mobile-web-app-capable" content="yes"/>
+<meta name="apple-mobile-web-app-capable" content="yes"/>
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>دليل الحسابات | GoldMind</title>
+<script src="https://cdn.tailwindcss.com/3.4.17?plugins=forms@0.5.10,container-queries@0.1.1"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js" integrity="sha384-TcHRA3zBbn+Lexh5n+Oil4guNPOS3rjNDpGRAN46u/s/mB2IZ50ceC6TYDU2yvgK" crossorigin="anonymous"></script>
+<script src="supabase-config.js?v=69"></script>
+<script src="theme.js?v=117"></script>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+      tailwind.config = { darkMode: "class", theme: { extend: {
+        "colors": {
+          "on-surface-variant": "var(--gm-on-surface-variant)", "secondary": "var(--gm-secondary)", "error": "#ba1a1a",
+          "on-secondary": "#ffffff", "on-surface": "var(--gm-on-surface)", "surface-container-low": "var(--gm-surface-low)",
+          "on-primary": "var(--gm-on-primary)", "on-background": "var(--gm-on-primary)", "background": "var(--gm-bg-elevated)", "outline-variant": "var(--gm-outline-variant)",
+          "surface-container-lowest": "var(--gm-surface-lowest)", "surface": "var(--gm-bg-elevated)", "primary": "var(--gm-primary)",
+          "outline": "#76777d", "success": "#1e7d32"
+        },
+        "fontFamily": { "body-md": ["Inter"], "data-mono": ["IBM Plex Sans"], "headline-md": ["Inter"], "label-md": ["Inter"] },
+        "fontSize": {
+          "body-md": ["16px", {"lineHeight": "24px", "fontWeight": "400"}],
+          "headline-md": ["24px", {"lineHeight": "32px", "fontWeight": "600"}],
+          "label-md": ["14px", {"lineHeight": "20px", "fontWeight": "500"}]
+        }
+      } } }
+    </script>
+<style>
+    html { font-size: 87.5%; }
+    .material-symbols-outlined { font-variation-settings: 'FILL' 0, 'wght' 400; font-size: 18px; }
+</style>
+<style> body { min-height: max(884px, 100dvh); }
+  .gm-chk { appearance: none; -webkit-appearance: none; width: 20px; height: 20px; flex: none; border: 1.5px solid var(--gm-on-surface-variant, #555); border-radius: 4px; background: transparent; cursor: pointer; }
+  .gm-chk:checked { background: #000; border-color: #000; }
+</style>
+</head>
+<body class="bg-background text-on-background font-body-md">
+<header class="bg-surface-container-lowest text-primary border-b border-outline-variant z-50 sticky top-0">
+<div class="flex justify-between items-center px-4 w-full h-16">
+<div class="flex items-center gap-4">
+<button onclick="gmSmartBack('index-ar.html')" class="cursor-pointer p-2 hover:bg-surface-container-low rounded-full flex items-center justify-center">
+<span class="material-symbols-outlined" style="font-variation-settings: 'FILL' 0, 'wght' 700; font-size: 28px;">arrow_forward</span>
+</button>
+<h1 class="font-headline-md text-headline-md font-bold">دليل الحسابات</h1>
+</div>
+<button onclick="gmOpenTimezonePicker()" class="w-9 h-9 rounded-full border border-outline-variant flex items-center justify-center active:scale-90 transition-all" title="المنطقة الزمنية للعرض">
+<span class="material-symbols-outlined text-primary text-[18px]">schedule</span>
+</button>
+</div>
+</header>
+<main class="pb-32 max-w-md lg:max-w-4xl mx-auto px-4 lg:px-8">
+<div id="loading-state" class="py-16 text-center text-on-surface-variant text-sm">جارِ التحميل...</div>
+<div id="no-access" class="hidden py-16 text-center text-error text-sm">ليس لديك صلاحية لعرض دليل الحسابات.</div>
+<div id="page-content" class="hidden py-6 flex flex-col gap-4">
+  <p class="text-[12px] text-on-surface-variant">هذا هو دليل حسابات شركتك. البرنامج يرحّل كل عملية (بيع، شراء، سندات التجار، المصاريف…) إلى هذه الحسابات تلقائياً ابتداءً من <span id="gl-start" class="font-data-mono font-semibold"></span>. الحسابات الأساسية يستخدمها البرنامج: يمكنك تغيير اسمها ورقمها فقط. ويمكنك إضافة حسابات فرعية خاصة بشركتك.</p>
+  <p id="page-error" class="hidden text-[12px] text-error" role="alert"></p>
+  <div id="groups" class="flex flex-col gap-4"></div>
+</div>
+</main>
+<script>
+const TYPE_LABEL = { asset: 'أصول', liability: 'خصوم', equity: 'حقوق ملكية', revenue: 'إيرادات', expense: 'مصاريف' };
+let accounts = [], canEdit = false;
+
+function showError(msg) {
+  const el = document.getElementById('page-error');
+  el.textContent = msg || '';
+  el.classList.toggle('hidden', !msg);
+}
+
+function rowHtml(a) {
+  const sys = a.system_key ? '<span class="text-[10px] px-2 py-0.5 rounded-full border border-outline-variant text-on-surface-variant">أساسي</span>' : '';
+  const off = a.is_active ? '' : '<span class="text-[10px] text-error">موقوف</span>';
+  const actions = canEdit ? `<button type="button" class="gm-hit text-primary text-[12px] font-semibold underline" onclick="editRow('${a.id}')" aria-label="تعديل الحساب ${gmEscapeHtml(a.name)}">تعديل</button>` : '';
+  return `<li id="acc-${a.id}" class="flex items-center gap-3 min-h-[44px] border-b border-outline-variant last:border-0 px-1">
+    <span class="font-data-mono text-[13px] w-14 shrink-0">${gmEscapeHtml(a.code)}</span>
+    <span class="flex-1 text-[14px] ${a.is_active ? '' : 'opacity-50'}">${gmEscapeHtml(a.name)}</span>${sys}${off}${actions}</li>`;
+}
+
+function render() {
+  const roots = accounts.filter(a => !a.parent_id).sort((x, y) => x.code.localeCompare(y.code));
+  document.getElementById('groups').innerHTML = roots.map(g => {
+    const kids = accounts.filter(a => a.parent_id === g.id).sort((x, y) => x.code.localeCompare(y.code, 'en', { numeric: true }));
+    const add = canEdit ? `<button type="button" class="h-10 px-3 rounded-lg border border-outline-variant text-[12px] font-semibold" onclick="addRow('${g.id}')">+ حساب جديد</button>` : '';
+    return `<section class="bg-surface-container-lowest border border-outline-variant rounded-xl p-4">
+      <div class="flex items-center justify-between gap-2 mb-2">
+        <h2 class="font-bold text-[15px]"><span class="font-data-mono">${gmEscapeHtml(g.code)}</span> ${gmEscapeHtml(g.name)}</h2>${add}
+      </div>
+      <ul id="kids-${g.id}">${kids.map(rowHtml).join('') || '<li class="text-[12px] text-on-surface-variant py-2">لا توجد حسابات.</li>'}</ul>
+    </section>`;
+  }).join('');
+}
+
+function formHtml(a, parentId) {
+  return `<li class="flex flex-wrap items-center gap-2 py-2 border-b border-outline-variant" data-form>
+    <input aria-label="رقم الحساب" class="h-10 w-20 rounded-lg border border-outline-variant bg-transparent px-2 font-data-mono" value="${gmEscapeHtml(a ? a.code : '')}" data-code inputmode="numeric">
+    <input aria-label="اسم الحساب" class="h-10 flex-1 min-w-[140px] rounded-lg border border-outline-variant bg-transparent px-2" value="${gmEscapeHtml(a ? a.name : '')}" data-name>
+    ${a && !a.system_key ? `<label class="flex items-center gap-2 text-[12px] min-h-[44px]"><input type="checkbox" class="gm-chk" data-active ${a.is_active ? 'checked' : ''}> فعّال</label>` : ''}
+    <button type="button" class="h-10 px-4 rounded-lg bg-primary text-on-primary text-[12px] font-semibold" onclick="saveRow(this, ${a ? `'${a.id}'` : 'null'}, '${parentId}')">حفظ</button>
+    <button type="button" class="h-10 px-3 rounded-lg border border-outline-variant text-[12px]" onclick="render()">إلغاء</button>
+  </li>`;
+}
+
+function editRow(id) {
+  render();
+  const a = accounts.find(x => x.id === id);
+  document.getElementById('acc-' + id).outerHTML = formHtml(a, a.parent_id);
+  document.querySelector('[data-form] [data-name]').focus();
+}
+
+function addRow(parentId) {
+  render();
+  const ul = document.getElementById('kids-' + parentId);
+  ul.insertAdjacentHTML('beforeend', formHtml(null, parentId));
+  ul.querySelector('[data-form] [data-code]').focus();
+}
+
+async function saveRow(btn, id, parentId) {
+  const f = btn.closest('[data-form]');
+  const code = f.querySelector('[data-code]').value.trim();
+  const name = f.querySelector('[data-name]').value.trim();
+  if (!/^\d{1,8}$/.test(code)) return showError('رقم الحساب أرقام فقط (حتى 8 خانات).');
+  if (name.length < 2) return showError('اكتب اسم الحساب.');
+  if (accounts.some(a => a.code === code && a.id !== id)) return showError('رقم الحساب ' + code + ' مستخدم لحساب آخر.');
+  showError('');
+  btn.disabled = true;
+  let res;
+  if (id) {
+    const patch = { code, name };
+    const act = f.querySelector('[data-active]');
+    if (act) patch.is_active = act.checked;
+    res = await goldmindClient.from('gl_accounts').update(patch).eq('id', id).select().single();
+  } else {
+    const parent = accounts.find(a => a.id === parentId);
+    res = await goldmindClient.from('gl_accounts').insert({ store_id: GOLDMIND_STORE_ID, code, name, type: parent.type, parent_id: parentId }).select().single();
+  }
+  btn.disabled = false;
+  if (res.error) return showError('تعذّر الحفظ: ' + res.error.message);
+  accounts = accounts.filter(a => a.id !== res.data.id).concat(res.data);
+  render();
+}
+
+(async function () {
+  const session = await requireGoldMindSession('login-entry-ar.html');
+  if (!session) return;
+  const [{ data: staffRow }, { data: storeRow }] = await Promise.all([
+    goldmindClient.from('staff').select('role, permissions').eq('id', GOLDMIND_STAFF_ID).maybeSingle(),
+    goldmindClient.from('stores').select('gl_start_date').eq('id', GOLDMIND_STORE_ID).maybeSingle()
+  ]);
+  document.getElementById('loading-state').classList.add('hidden');
+  const owner = staffRow && staffRow.role === 'owner';
+  const perms = (staffRow && staffRow.permissions) || {};
+  canEdit = owner || perms.manage_accounts === true;
+  if (!(canEdit || perms.view_reports === true || owner)) { document.getElementById('no-access').classList.remove('hidden'); return; }
+  document.getElementById('page-content').classList.remove('hidden');
+  document.getElementById('gl-start').textContent = (storeRow && storeRow.gl_start_date) || '2027-01-01';
+  const { data, error } = await goldmindClient.from('gl_accounts').select('*').eq('store_id', GOLDMIND_STORE_ID);
+  if (error) return showError('تعذّر تحميل الحسابات: ' + error.message);
+  accounts = data || [];
+  if (!accounts.length) return showError('لم يُجهَّز دليل الحسابات لهذه الشركة بعد — تواصل مع الدعم.');
+  render();
+})();
+</script>
+<script>
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => { navigator.serviceWorker.register('service-worker.js').catch(() => {}); });
+}
+</script>
+</body></html>

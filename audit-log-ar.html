@@ -11,7 +11,7 @@
 <meta content="width=device-width, initial-scale=1.0" name="viewport"/>
 <script src="https://cdn.tailwindcss.com/3.4.17?plugins=forms@0.5.10,container-queries@0.1.1"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js" integrity="sha384-TcHRA3zBbn+Lexh5n+Oil4guNPOS3rjNDpGRAN46u/s/mB2IZ50ceC6TYDU2yvgK" crossorigin="anonymous"></script>
-<script src="supabase-config.js?v=68"></script>
+<script src="supabase-config.js?v=69"></script>
 <script src="theme.js?v=117"></script>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/>
 <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
@@ -245,14 +245,9 @@
 </select>
 <select class="bg-surface-container-lowest border border-outline-variant rounded-lg px-4 py-3 text-label-md min-w-[140px] appearance-none cursor-pointer focus:ring-0" id="actionFilterSelect">
 <option value="all">نوع العملية</option>
-<option>إنشاء فاتورة</option>
-<option>تحديث مخزون</option>
-<option value="all">نوع العملية</option>
-<option value="invoices_insert">إنشاء فاتورة</option>
-<option value="pieces_insert">إضافة قطعة مخزون</option>
-<option value="pieces_delete">حذف قطعة مخزون</option>
-<option value="customers_insert">إضافة عميل</option>
-<option value="cash_movements_insert">حركة صندوق</option>
+<option value="insert">إضافة</option>
+<option value="update">تعديل</option>
+<option value="delete">المحذوفات</option>
 </select>
 </div>
 </div>
@@ -304,24 +299,70 @@
 <!-- Micro-interaction script -->
 <script>
 
-const ACTION_ICONS = {
-  invoices_insert: { icon: 'receipt_long', color: 'text-green-600' },
-  invoices_update: { icon: 'edit_note', color: 'text-secondary' },
-  invoices_delete: { icon: 'delete', color: 'text-red-600' },
-  pieces_insert: { icon: 'add_task', color: 'text-green-600' },
-  pieces_update: { icon: 'inventory_2', color: 'text-secondary' },
-  pieces_delete: { icon: 'delete', color: 'text-red-600' },
-  customers_insert: { icon: 'person_add', color: 'text-green-600' },
-  customers_delete: { icon: 'person_remove', color: 'text-red-600' },
-  cash_movements_insert: { icon: 'payments', color: 'text-secondary' }
+const OP_META = {
+  insert: { icon: 'add_circle', color: 'text-green-600', verb: 'إضافة' },
+  update: { icon: 'edit_note', color: 'text-secondary', verb: 'تعديل' },
+  delete: { icon: 'delete', color: 'text-red-600', verb: 'حذف' }
 };
+const TABLE_LABELS = {
+  invoices: 'فاتورة', invoice_items: 'سطر فاتورة', pieces: 'قطعة مخزون', customers: 'عميل', traders: 'تاجر',
+  cash_movements: 'حركة صندوق', trader_movements: 'حركة تاجر', stock_vouchers: 'سند بضاعة',
+  stock_voucher_lines: 'سطر سند بضاعة', expense_entries: 'مصروف', customer_deposits: 'عربون',
+  customer_debts: 'حركة دين عميل', gold_loss_log: 'خياس ذهب', payroll_payments: 'دفعة راتب',
+  gold_stock_lots: 'دفعة ذهب', invoice_credit_notes: 'إشعار دائن', period_locks: 'إقفال فترة'
+};
+// Arabic names for the fields shown in the before/after panel; others show their own name.
+const FIELD_LABELS = {
+  amount: 'المبلغ', cash_amount: 'المبلغ', total_amount: 'الإجمالي', amount_paid: 'المدفوع', net_amount: 'الصافي',
+  gold_value: 'قيمة الذهب', fabrication_fees: 'المصنعية', fabrication_fee: 'المصنعية', vat_amount: 'الضريبة',
+  weight_grams: 'الوزن القائم', accounting_weight_grams: 'الوزن المحاسبي', karat: 'العيار',
+  gold_24k_equivalent: 'وزن عيار 24', gold_grams_24k: 'ذهب عيار 24', fab_fee_amount: 'قيمة المصنعية',
+  fab_fee_per_gram: 'المصنعية للغرام', fab_per_gram: 'المصنعية للغرام', gold_price_per_gram: 'سعر الغرام',
+  status: 'الحالة', notes: 'ملاحظات', note: 'ملاحظة', description: 'الوصف', name: 'الاسم', barcode: 'الباركود',
+  invoice_number: 'رقم الفاتورة', voucher_no: 'رقم السند', voucher_number: 'رقم السند', currency: 'العملة',
+  direction: 'الاتجاه', movement_type: 'نوع الحركة', type: 'النوع', payment_method: 'طريقة الدفع',
+  created_at: 'تاريخ العملية', locked_until: 'مقفلة حتى', grams: 'الغرامات', value: 'القيمة', method: 'الطريقة',
+  box: 'الصندوق', box_name: 'الصندوق', phone: 'الهاتف', counterparty_name: 'الطرف'
+};
+const HIDDEN_FIELDS = /(^id$|_id$|^entered_at$|^created_by$|^edited_by$|_xml$|^permissions$|_url$|photos$)/;
 
-const ACTION_LABELS = {
-  invoices_insert: 'إنشاء فاتورة', invoices_update: 'تعديل فاتورة', invoices_delete: 'حذف فاتورة',
-  pieces_insert: 'إضافة قطعة مخزون', pieces_update: 'تعديل قطعة مخزون', pieces_delete: 'حذف قطعة مخزون',
-  customers_insert: 'إضافة عميل', customers_update: 'تعديل عميل', customers_delete: 'حذف عميل',
-  cash_movements_insert: 'حركة صندوق', cash_movements_update: 'تعديل حركة صندوق'
-};
+function entryOp(e) { return (e.action_type.match(/_(insert|update|delete)$/) || [])[1] || ''; }
+function entryLabel(e) {
+  const op = entryOp(e);
+  const tbl = e.table_name || e.action_type.replace(/_(insert|update|delete)$/, '');
+  return op ? OP_META[op].verb + ' ' + (TABLE_LABELS[tbl] || tbl) : e.action_type;
+}
+function fmtVal(v) {
+  if (v === null || v === undefined || v === '') return '—';
+  if (typeof v === 'object') return Array.isArray(v) ? v.length + ' عنصر' : '…';
+  if (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(v)) return gmFormatDateTime(v);
+  return String(v);
+}
+function detailsHtml(e) {
+  const rows = [];
+  if (e.reason) rows.push(`<p class="text-[12px] mb-2"><span class="font-semibold">السبب:</span> ${gmEscapeHtml(e.reason)}</p>`);
+  const op = entryOp(e);
+  const keys = Object.keys(op === 'update' ? (e.new_data || {}) : (e.old_data || {})).filter(k => !HIDDEN_FIELDS.test(k) && k[0] !== '_');
+  if (keys.length) {
+    rows.push('<table class="w-full text-[12px]"><tbody>' + keys.map(k => {
+      const label = gmEscapeHtml(FIELD_LABELS[k] || k);
+      if (op === 'update') {
+        return `<tr><td class="py-1 pe-3 text-on-surface-variant whitespace-nowrap">${label}</td>
+          <td class="py-1 pe-2 line-through text-red-700">${gmEscapeHtml(fmtVal(e.old_data && e.old_data[k]))}</td>
+          <td class="py-1 text-green-700">${gmEscapeHtml(fmtVal(e.new_data[k]))}</td></tr>`;
+      }
+      return `<tr><td class="py-1 pe-3 text-on-surface-variant whitespace-nowrap">${label}</td>
+        <td class="py-1">${gmEscapeHtml(fmtVal(e.old_data[k]))}</td></tr>`;
+    }).join('') + '</tbody></table>');
+    const lines = e.old_data && (e.old_data._items || e.old_data._lines);
+    if (op === 'delete' && lines && lines.length) rows.push(`<p class="text-[11px] text-outline mt-2">وكان فيها ${lines.length} سطر — محفوظة كاملة بالسجل.</p>`);
+  }
+  return rows.join('') || '<p class="text-[12px] text-outline">لا توجد تفاصيل إضافية لهذه العملية.</p>';
+}
+function toggleDetails(i) {
+  const row = document.getElementById('audit-det-' + i);
+  if (row) row.classList.toggle('hidden');
+}
 
 let allEntries = [];
 
@@ -343,8 +384,9 @@ function renderEntries(entries) {
   document.querySelector('table').parentElement.classList.remove('hidden');
   emptyState.classList.add('hidden');
 
-  tbody.innerHTML = entries.map(e => {
-    const meta = ACTION_ICONS[e.action_type] || { icon: 'info', color: 'text-on-surface-variant' };
+  tbody.innerHTML = entries.map((e, i) => {
+    const meta = OP_META[entryOp(e)] || { icon: 'info', color: 'text-on-surface-variant' };
+    const hasDetails = e.reason || e.old_data || e.new_data;
     const staffName = e.staff ? (e.staff.full_name || 'موظف') : 'النظام';
     return `<tr class="hover:bg-surface-container transition-colors">
       <td class="px-6 py-4 whitespace-nowrap">
@@ -353,23 +395,25 @@ function renderEntries(entries) {
       <td class="px-6 py-4">
         <div class="flex items-center gap-2">
           <span class="material-symbols-outlined ${meta.color} text-[20px]">${meta.icon}</span>
-          <span class="font-label-md text-label-md">${gmEscapeHtml(ACTION_LABELS[e.action_type] || e.action_type)}</span>
+          <span class="font-label-md text-label-md">${gmEscapeHtml(entryLabel(e))}</span>
         </div>
       </td>
-      <td class="px-6 py-4"><p class="text-body-md text-on-surface-variant">${gmEscapeHtml(e.description || '')}</p></td>
+      <td class="px-6 py-4"><p class="text-body-md text-on-surface-variant">${gmEscapeHtml(e.description || '')}</p>${e.reason ? `<p class="text-[11px] text-outline mt-1">السبب: ${gmEscapeHtml(e.reason)}</p>` : ''}</td>
       <td class="px-6 py-4 whitespace-nowrap"><p class="font-data-mono text-data-mono text-on-surface">${fmtTime(e.created_at)}</p></td>
-      <td class="px-6 py-4"></td>
-    </tr>`;
+      <td class="px-6 py-4">${hasDetails ? `<button type="button" onclick="toggleDetails(${i})" class="gm-hit text-primary text-[12px] font-semibold underline">التفاصيل</button>` : ''}</td>
+    </tr>${hasDetails ? `<tr id="audit-det-${i}" class="hidden"><td colspan="5" class="px-6 pb-4 bg-surface-container-low">${detailsHtml(e)}</td></tr>` : ''}`;
   }).join('');
 }
 
-async function loadActivity() {
-  const { data, error } = await goldmindClient
+let loadedDeletes = false;
+async function loadActivity(onlyDeletes) {
+  loadedDeletes = !!onlyDeletes;
+  let q = goldmindClient
     .from('audit_log')
     .select('*, staff:staff_id(full_name)')
-    .eq('store_id', GOLDMIND_STORE_ID)
-    .order('created_at', { ascending: false })
-    .limit(150);
+    .eq('store_id', GOLDMIND_STORE_ID);
+  if (onlyDeletes) q = q.like('action_type', '%\\_delete');
+  const { data, error } = await q.order('created_at', { ascending: false }).limit(300);
 
   if (error) {
     document.getElementById('activity-tbody').innerHTML =
@@ -393,7 +437,7 @@ async function loadActivity() {
   staffSelect.innerHTML = '<option value="all">كل الموظفين</option>' +
     staffNames.map(n => `<option value="${gmEscapeHtml(n)}">${gmEscapeHtml(n)}</option>`).join('');
 
-  renderEntries(allEntries);
+  applyFilters();
 }
 
 function applyFilters() {
@@ -401,6 +445,8 @@ function applyFilters() {
   const dateFilter = document.getElementById('dateFilterSelect').value;
   const staffFilter = document.getElementById('staffFilterSelect').value;
   const actionFilter = document.getElementById('actionFilterSelect').value;
+  // Deleted items are kept for years: fetch them on their own instead of filtering the last 300 rows.
+  if ((actionFilter === 'delete') !== loadedDeletes) { loadActivity(actionFilter === 'delete').then(applyFilters); return; }
 
   const now = new Date();
   const todayStart = new Date(now); todayStart.setHours(0,0,0,0);
@@ -411,7 +457,7 @@ function applyFilters() {
     const staffName = (e.staff && e.staff.full_name) || '';
     if (term && !((e.description || '').toLowerCase().includes(term) || staffName.toLowerCase().includes(term))) return false;
     if (staffFilter !== 'all' && staffName !== staffFilter) return false;
-    if (actionFilter !== 'all' && e.action_type !== actionFilter) return false;
+    if (actionFilter !== 'all' && entryOp(e) !== actionFilter) return false;
     if (dateFilter !== 'all') {
       const d = new Date(e.created_at);
       if (dateFilter === 'today' && d < todayStart) return false;
