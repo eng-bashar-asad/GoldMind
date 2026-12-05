@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl"><head>
+<meta charset="utf-8"/>
+<title>إيصال رصيد عميل | GoldMind</title>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<script src="https://cdn.tailwindcss.com/3.4.17"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js" integrity="sha384-TcHRA3zBbn+Lexh5n+Oil4guNPOS3rjNDpGRAN46u/s/mB2IZ50ceC6TYDU2yvgK" crossorigin="anonymous"></script>
+<script src="supabase-config.js?v=69"></script>
+<script src="theme.js?v=117"></script>
+<script src="gm-report.js?v=5"></script>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600&family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet"/>
+<style>
+    body { font-family: 'Inter', sans-serif; }
+    .font-data-mono { font-family: 'IBM Plex Sans', sans-serif; }
+    @media print { .no-print { display: none !important; } body { background: #fff !important; } #receipt { box-shadow: none !important; margin: 0 auto !important; } @page { margin: 12mm; } }
+</style>
+</head>
+<body class="bg-gray-100 text-gray-900">
+<div class="no-print sticky top-0 bg-white border-b px-4 py-3 flex flex-wrap items-center justify-between gap-2 z-10">
+<button onclick="gmSmartBack('customer-debts-ar.html')" aria-label="رجوع" class="flex items-center gap-2 text-sm font-semibold min-h-[44px]">
+<span class="material-symbols-outlined" style="font-variation-settings: 'FILL' 0, 'wght' 700; font-size: 28px;">arrow_forward</span> رجوع
+</button>
+<div class="flex gap-2" id="actions">
+<button onclick="window.print()" class="flex items-center gap-1 bg-black text-white px-3 h-11 rounded-lg text-sm font-semibold"><span class="material-symbols-outlined">print</span>طباعة</button>
+<button onclick="receiptPdf(this)" class="flex items-center gap-1 bg-white border border-gray-300 px-3 h-11 rounded-lg text-sm font-semibold"><span class="material-symbols-outlined">picture_as_pdf</span>PDF</button>
+<button onclick="receiptWhatsApp(this)" id="wa-btn" class="flex items-center gap-1 bg-green-50 text-green-700 border border-green-200 px-3 h-11 rounded-lg text-sm font-semibold"><span class="material-symbols-outlined">chat</span>واتساب</button>
+</div>
+</div>
+
+<div id="loading-state" class="py-20 text-center text-gray-500 text-sm">جارِ التحميل...</div>
+<div id="error-state" class="hidden py-20 text-center text-red-600 text-sm px-6"></div>
+
+<div id="receipt" class="hidden max-w-md mx-auto bg-white my-4 p-6 rounded-xl shadow-sm">
+  <div class="flex items-center justify-between gap-3 mb-4 pb-3 border-b">
+    <div>
+      <h1 class="font-bold text-lg" id="store-name"></h1>
+      <p class="text-[11px] text-gray-500" id="store-info"></p>
+    </div>
+    <img id="store-logo" alt="" class="hidden" style="max-height:56px;max-width:120px" crossorigin="anonymous"/>
+  </div>
+  <div class="text-center mb-5">
+    <div class="font-bold text-[18px]">إيصال رصيد عميل</div>
+    <div class="text-[11px] text-gray-500 mt-1" id="issue-date"></div>
+  </div>
+  <p class="text-[14px] leading-loose mb-4">
+    يُقرّ <b id="store-name-2"></b> بأن للسيد / السيدة:
+    <b id="customer-name"></b> <bdi dir="ltr" class="text-gray-500 font-data-mono text-[12px]" id="customer-phone"></bdi>
+    رصيداً لدى المحل قدره:
+  </p>
+  <div class="text-center border-2 border-gray-900 rounded-xl py-4 mb-3">
+    <div class="font-bold text-[28px] font-data-mono" dir="ltr" id="amount"></div>
+    <div class="text-[12px] text-gray-500" id="amount-note"></div>
+  </div>
+  <div id="gold-line" class="hidden text-center text-[13px] mb-3 p-2 rounded-lg bg-amber-50"></div>
+  <p class="text-[12px] text-gray-600 leading-relaxed mb-8">هذا الرصيد ناتج عن مجمل تعاملات العميل مع المحل (بيع، شراء، عربون، دفعات) حتى تاريخ ووقت إصدار هذا الإيصال، ويُخصم من أي عملية لاحقة أو يُردّ له عند طلبه.</p>
+  <div class="grid grid-cols-2 gap-6 text-center text-[12px] text-gray-600">
+    <div><div class="border-t border-gray-400 pt-2">توقيع وختم المحل</div></div>
+    <div><div class="border-t border-gray-400 pt-2">توقيع العميل</div></div>
+  </div>
+</div>
+
+<script>
+let STORE = {}, CUSTOMER = null, BAL = 0, GOLD = 0, CUR = '';
+const fmt = v => Number(v || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const pdfName = () => 'إيصال رصيد ' + (CUSTOMER ? CUSTOMER.name : '') + '.pdf';
+async function receiptPdf(btn) { await gmReportPdf(document.getElementById('receipt'), pdfName(), btn); }
+async function receiptWhatsApp(btn) {
+  const text = `مرحباً ${CUSTOMER.name}،\nنرسل لكم إيصالاً برصيدكم لدى ${STORE.name || 'المحل'}: ${fmt(-BAL)} ${CUR}.\n\nشكراً لتعاملكم معنا.`;
+  const old = btn.innerHTML;
+  btn.disabled = true; btn.innerHTML = '<span class="material-symbols-outlined animate-spin">progress_activity</span>';
+  try { await gmWhatsAppPdf([gmReportNode(document.getElementById('receipt'))], pdfName(), 'إيصال رصيد', text, CUSTOMER.phone, STORE.country); }
+  catch (e) { alert('تعذّر تجهيز ملف PDF: ' + (e && e.message ? e.message : e)); }
+  finally { btn.disabled = false; btn.innerHTML = old; }
+}
+
+// The customer's balance is the sum of their account records (same as the customer page):
+// debt_increase = owes the shop, debt_decrease = paid / credit. Below zero = the customer has money with us.
+function customerBalance(rows) {
+  return rows.reduce((a, m) => a + (m.movement_type === 'debt_increase' ? 1 : -1) * Number(m.cash_amount || 0), 0);
+}
+function customerGold(rows) {
+  return rows.reduce((a, m) => a + (m.movement_type === 'debt_increase' ? 1 : -1) * Number(m.gold_grams_24k || 0), 0);
+}
+
+(async function load() {
+  const session = await requireGoldMindSession('login-entry-ar.html');
+  if (!session) return;
+  const id = new URLSearchParams(location.search).get('id');
+  const fail = t => { document.getElementById('loading-state').classList.add('hidden'); document.getElementById('actions').classList.add('hidden'); const e = document.getElementById('error-state'); e.textContent = t; e.classList.remove('hidden'); };
+  if (!id) return fail('لم يتم تحديد عميل.');
+  const [{ data: store }, { data: customer }, debts] = await Promise.all([
+    gmStoreWithLegal(goldmindClient.from('stores').select('name, address, phone, currency, country').eq('id', GOLDMIND_STORE_ID).maybeSingle()),
+    goldmindClient.from('customers').select('id, name, phone').eq('id', id).maybeSingle(),
+    gmFetchAllRows(() => goldmindClient.from('customer_debts').select('id, movement_type, cash_amount, gold_grams_24k').eq('customer_id', id).order('id'))
+  ]);
+  if (!customer) return fail('تعذّر تحميل بيانات العميل.');
+  if (debts.error) return fail('تعذّر تحميل حساب العميل: ' + debts.error.message);
+  STORE = store || {}; CUSTOMER = customer;
+  BAL = customerBalance(debts.data || []); GOLD = customerGold(debts.data || []);
+  const code = (STORE.currency || 'AED').toUpperCase();
+  CUR = ({ AED: 'AED', USD: 'USD', SAR: 'SAR', SYP: 'SYP' })[code] || code;
+  if (BAL > -0.005 && GOLD > -0.0005) {
+    return fail(BAL > 0.005 ? 'لا يوجد رصيد لصالح ' + customer.name + ' — الحساب: مستحق عليه ' + fmt(BAL) + ' ' + CUR + '.'
+                            : 'لا يوجد رصيد لصالح ' + customer.name + ' — الحساب مسدَّد.');
+  }
+  document.getElementById('store-name').textContent = STORE.name || 'GoldMind';
+  document.getElementById('store-name-2').textContent = STORE.name || 'المحل';
+  document.getElementById('store-info').textContent = [STORE.address, STORE.phone].filter(Boolean).join(' · ');
+  if (STORE.logo_url) { const l = document.getElementById('store-logo'); l.src = STORE.logo_url; l.classList.remove('hidden'); }
+  document.getElementById('customer-name').textContent = customer.name;
+  document.getElementById('customer-phone').textContent = customer.phone || '';
+  document.getElementById('issue-date').textContent = 'تاريخ الإصدار: ' + gmFormatDateTime(new Date());
+  document.getElementById('amount').textContent = BAL < -0.005 ? fmt(-BAL) + ' ' + CUR : '0.00 ' + CUR;
+  document.getElementById('amount-note').textContent = 'رصيد نقدي لصالح العميل';
+  if (GOLD < -0.0005) {
+    const g = document.getElementById('gold-line');
+    g.textContent = 'ورصيد ذهب لصالح العميل: ' + Math.abs(GOLD).toFixed(3) + ' غ (عيار 24)';
+    g.classList.remove('hidden');
+  }
+  document.title = 'إيصال رصيد ' + customer.name;
+  document.getElementById('loading-state').classList.add('hidden');
+  document.getElementById('receipt').classList.remove('hidden');
+})();
+</script>
+</body></html>

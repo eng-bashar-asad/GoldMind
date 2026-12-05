@@ -138,6 +138,7 @@
 <button type="button" class="cd-act" onclick="toggleOpeningBalanceForm()"><span class="material-symbols-outlined">history</span>رصيد سابق</button>
 <span style="flex:1"></span>
 <a class="cd-act" id="cdPrintLink" href="#" target="_blank"><span class="material-symbols-outlined">print</span>كشف حساب</a>
+<a class="cd-act" id="cdReceiptLink" href="#" target="_blank"><span class="material-symbols-outlined">receipt_long</span>إيصال رصيد</a>
 <a class="cd-act" id="cdWhatsLink" href="#" target="_blank" rel="noopener"><span class="material-symbols-outlined">chat</span>واتساب</a>
 </div>
 
@@ -232,6 +233,9 @@
 </button>
 <a id="printStatementLink" href="#" target="_blank" class="cd-phone w-full h-11 border border-outline-variant text-on-surface-variant rounded-xl flex items-center justify-center gap-2 text-[13px]">
 <span class="material-symbols-outlined text-[18px]">print</span> طباعة كشف حساب
+</a>
+<a id="balanceReceiptLink" href="#" target="_blank" class="cd-phone w-full h-11 border border-outline-variant text-on-surface-variant rounded-xl flex items-center justify-center gap-2 text-[13px]">
+<span class="material-symbols-outlined text-[18px]">receipt_long</span> إيصال رصيد للعميل
 </a>
 <a id="editCustomerLink" href="#" class="cd-phone w-full h-11 border border-outline-variant text-on-surface-variant rounded-xl flex items-center justify-center gap-2 text-[13px]">
 <span class="material-symbols-outlined text-[18px]">edit</span> تعديل بيانات العميل / تحويله لشركة (TRN)
@@ -494,6 +498,7 @@ function showCustomerDetail(customerId) {
   document.getElementById('cashout-form').classList.add('hidden');
   document.getElementById('opening-balance-form').classList.add('hidden');
   document.getElementById('printStatementLink').href = 'customer-debts-print-ar.html?id=' + customerId;
+  document.getElementById('balanceReceiptLink').href = 'customer-balance-receipt-ar.html?id=' + customerId;
   ['printStatementLink', 'cdPrintLink'].forEach(id => { const el = document.getElementById(id); if (el) el.style.display = cdPastDays ? '' : 'none'; });
   document.getElementById('editCustomerLink').href = 'customer-edit-ar.html?id=' + customerId;
   document.getElementById('backToCustomers').href = 'customers-ar.html' + (customer.is_company ? '?kind=company' : '');
@@ -713,6 +718,7 @@ function cdFillDesk(customer) {
   tile('cdCashTile', 'cdCashLbl', bal, 'الرصيد النقدي'); set('cdCash', fmt(Math.abs(bal)));
   tile('cdGoldTile', 'cdGoldLbl', gold, 'رصيد الذهب (عيار 24)'); set('cdGold', fmt(Math.abs(gold)) + ' غ');
   document.getElementById('cdPrintLink').href = 'customer-debts-print-ar.html?id=' + id;
+  document.getElementById('cdReceiptLink').href = 'customer-balance-receipt-ar.html?id=' + id;
   document.getElementById('cdDepositLink').href = 'deposits-ar.html?customer=' + id;
   document.getElementById('cdEditLink').href = 'customer-edit-ar.html?id=' + id;
   document.getElementById('cdEditLink').classList.toggle('hidden', !canEditCustomers);
