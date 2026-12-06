@@ -21,31 +21,47 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          persist-credentials: false
-      - name: Set up Node
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version: '20'
-
-      - name: Install build tooling
-        working-directory: app
-        run: npm install
-
-      # Same as the packaged app: precompile static Tailwind CSS (one file per
-      # distinct page config) instead of shipping the runtime Play CDN script,
-      # which recompiles CSS in the browser on every page load.
-      - name: Assemble deploy output (_site)
+      # The site now lives on goldmindtech.com (Cloudflare). GitHub Pages only serves a
+      # redirect until the repository goes private (بشار 2026-12-06): every old address,
+      # bookmark or installed shortcut lands on the same page at the new domain, and the old
+      # service worker is replaced by one that clears its cache and unregisters itself.
+      - name: Assemble redirect site (_site)
         run: |
-          rm -rf _site
-          mkdir -p _site
-          find . -maxdepth 1 -type f \( -name "*.html" -o -name "*.js" -o -name "*.png" -o -name "*.jpg" -o -name "*.jpeg" -o -name "*.svg" -o -name "*.ico" -o -name "*.webmanifest" -o -name "*.json" \) \
-            ! -path "./app/*" -exec cp {} _site/ \;
-          node app/build-tools/build-tailwind.js --dir=_site
-          if grep -l "cdn.tailwindcss.com" _site/*.html; then echo "pages still load the Tailwind CDN"; exit 1; fi
+          rm -rf _site && mkdir -p _site
+          cat > _site/index.html <<'HTML'
+          <!DOCTYPE html>
+          <html lang="ar" dir="rtl"><head><meta charset="utf-8">
+          <meta name="viewport" content="width=device-width, initial-scale=1">
+          <title>GoldMind — انتقلنا إلى goldmindtech.com</title>
+          <script>
+            (function () {
+              var p = location.pathname.replace(/^\/GoldMind/, '') || '/';
+              location.replace('https://goldmindtech.com' + p + location.search + location.hash);
+            })();
+          </script>
+          </head><body style="font-family:Arial,sans-serif;text-align:center;padding:40px">
+          <p>انتقل GoldMind إلى عنوان جديد: <a href="https://goldmindtech.com">goldmindtech.com</a></p>
+          </body></html>
+          HTML
+          cp _site/index.html _site/404.html
+          cat > _site/service-worker.js <<'JS'
+          // Retires the old github.io app shell: clear caches, unregister, move open tabs to the new domain.
+          self.addEventListener('install', function () { self.skipWaiting(); });
+          self.addEventListener('activate', function (e) {
+            e.waitUntil((async function () {
+              var keys = await caches.keys();
+              await Promise.all(keys.map(function (k) { return caches.delete(k); }));
+              await self.registration.unregister();
+              var tabs = await self.clients.matchAll({ type: 'window' });
+              tabs.forEach(function (c) {
+                var u = new URL(c.url);
+                c.navigate('https://goldmindtech.com' + (u.pathname.replace(/^\/GoldMind/, '') || '/') + u.search + u.hash);
+              });
+            })());
+          });
+          JS
           touch _site/.nojekyll
+          ls -la _site
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3.0.1

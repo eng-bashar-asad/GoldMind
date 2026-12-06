@@ -2,7 +2,7 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 
 // The Brevo key lives in the BREVO_API_KEY secret (Supabase > Edge Functions > Secrets), never in code.
-const SITE_URL = "https://eng-bashar-asad.github.io/GoldMind";
+const SITE_URL = "https://goldmindtech.com";
 const SENDER_EMAIL = "eng.bashar.asad@gmail.com";
 const SENDER_NAME = "GoldMind";
 

@@ -39,7 +39,7 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 const TRIAL_DAYS = 30;
 const PER_IP_PER_HOUR = 3;
 const TOTAL_PER_DAY = 20;
-const SITE_URL = 'https://eng-bashar-asad.github.io/GoldMind';
+const SITE_URL = 'https://goldmindtech.com';
 const SENDER_EMAIL = 'eng.bashar.asad@gmail.com';
 const GENERIC = 'تعذّر إنشاء الحساب، حاول مرة أخرى لاحقاً.';
 

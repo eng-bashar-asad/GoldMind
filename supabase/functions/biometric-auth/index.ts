@@ -6,10 +6,7 @@
 // Supabase: the tables from the biometric_login migration and a one-time
 // sign-in token from auth.admin.generateLink (nothing is emailed).
 //
-// Settings (optional secrets, for when the site moves to its own domain):
-//   WEBAUTHN_RP_ID    default eng-bashar-asad.github.io
-//   WEBAUTHN_ORIGINS  comma separated, default https://eng-bashar-asad.github.io
-// Passkeys are tied to the domain: after a domain change people re-enable them once.
+// Optional secret WEBAUTHN_EXTRA_ORIGINS (comma separated) adds origins beside goldmindtech.com.
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import * as swa from 'npm:@simplewebauthn/server@14.0.3';
@@ -25,10 +22,13 @@ const ANON_KEY = Deno.env.get('SUPABASE_ANON_KEY')!;
 const SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 const admin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, { auth: { persistSession: false } });
 
+// The site lives on goldmindtech.com (moved off github.io before the repo went private, 2026-12-06).
+// Passkeys are tied to the domain: people who enabled fingerprint on the old address enable it once more.
 const cfg = {
-  rpID: Deno.env.get('WEBAUTHN_RP_ID') || 'eng-bashar-asad.github.io',
+  rpID: 'goldmindtech.com',
   rpName: 'GoldMind',
-  origins: (Deno.env.get('WEBAUTHN_ORIGINS') || 'https://eng-bashar-asad.github.io').split(',').map((s) => s.trim()).filter(Boolean),
+  origins: ['https://goldmindtech.com', 'https://www.goldmindtech.com',
+    ...(Deno.env.get('WEBAUTHN_EXTRA_ORIGINS') || '').split(',').map((s) => s.trim()).filter(Boolean)],
 };
 
 function must<T>({ data, error }: { data: T; error: unknown }): T {
