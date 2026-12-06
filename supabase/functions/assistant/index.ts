@@ -40,7 +40,7 @@ function rateLimited(user: string) {
 // with the site; cached for an hour per instance.
 type Guide = { id: string; group: string; title: string; summary: string; keywords: string; md: string };
 type Knowledge = { guides: Guide[]; pages: { page: string; title: string }[] };
-const KNOWLEDGE_URL = Deno.env.get('ASSISTANT_KNOWLEDGE_URL') ?? 'https://eng-bashar-asad.github.io/GoldMind/assistant-knowledge.json';
+const KNOWLEDGE_URL = Deno.env.get('ASSISTANT_KNOWLEDGE_URL') ?? 'https://goldmindtech.com/assistant-knowledge.json';
 let knowledge: { at: number; k: Knowledge } | null = null;
 async function loadKnowledge(): Promise<Knowledge> {
   if (knowledge && Date.now() - knowledge.at < 3_600_000) return knowledge.k;

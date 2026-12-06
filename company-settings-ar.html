@@ -539,6 +539,17 @@
 <label class="flex items-center gap-2 text-sm font-semibold"><input id="debt-alert-traders" type="checkbox" class="w-5 h-5"/> تنبيه على التجار (تجار الجملة)</label>
 </div>
 </details>
+<!-- Customer birthdays alert -->
+<details class="mt-2 group space-y-4">
+<summary class="flex items-center justify-between cursor-pointer list-none marker:content-none py-2.5 px-3 rounded-lg bg-surface-container-low">
+<h3 class="font-label-md text-label-md text-secondary font-bold">تنبيه أعياد ميلاد الزبائن</h3>
+<span class="material-symbols-outlined text-[20px] text-outline transition-transform duration-200 group-open:rotate-180">expand_more</span>
+</summary>
+<div class="pt-4 flex flex-col gap-4">
+<p class="text-[11px] text-outline">عند التفعيل، يظهر على الشاشة الرئيسية الزبائن الذين يصادف عيد ميلادهم اليوم أو خلال الأيام السبعة القادمة، مع زر تهنئة عبر واتساب. يعتمد على تاريخ الميلاد المسجّل في بيانات الزبون.</p>
+<label class="flex items-center gap-2 text-sm font-semibold"><input id="birthday-alerts" type="checkbox" class="w-5 h-5"/> تفعيل تنبيه أعياد الميلاد</label>
+</div>
+</details>
 
 <details class="mt-2 group space-y-4">
 <summary class="flex items-center justify-between cursor-pointer list-none marker:content-none py-2.5 px-3 rounded-lg bg-surface-container-low">
@@ -1035,6 +1046,7 @@
         document.getElementById('debt-alert-days').value = data.debt_alert_days || 15;
         document.getElementById('debt-alert-customers').checked = data.debt_alert_customers !== false;
         document.getElementById('debt-alert-traders').checked = data.debt_alert_traders === true;
+        document.getElementById('birthday-alerts').checked = data.birthday_alerts_enabled === true;
         document.getElementById('rfid-device-key').textContent = data.rfid_device_key || '—';
         setBioAllowed(data.allow_biometric_login !== false);
 
@@ -1222,6 +1234,7 @@
                 debt_alert_days: Math.min(365, Math.max(1, parseInt(document.getElementById('debt-alert-days').value, 10) || 15)),
                 debt_alert_customers: document.getElementById('debt-alert-customers').checked,
                 debt_alert_traders: document.getElementById('debt-alert-traders').checked,
+                birthday_alerts_enabled: document.getElementById('birthday-alerts').checked,
                 allow_biometric_login: bioAllowed
             };
         if (!barcodeManagedElsewhere) {

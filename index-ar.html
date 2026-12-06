@@ -1417,6 +1417,8 @@ body.gm-drawer-open main.gm-pushable{transform:translateX(-46px) scale(.92);filt
 <section id="debtAlertBox" class="hidden mb-4 dsk-debt" aria-label="ديون متأخرة">
 <div id="debtAlertGroups" class="flex flex-col gap-2"></div>
 </section>
+<!-- Customer birthdays (company settings: تنبيه أعياد ميلاد الزبائن) -->
+<section id="bdayBox" class="hidden mb-4 dsk-debt" style="border-color:#E3C77E" aria-label="أعياد ميلاد الزبائن"></section>
 <!-- Profile/Welcome -->
 <section class="mb-4 flex items-center justify-between gap-3">
 <div class="flex items-center gap-3 min-w-0">
@@ -1944,7 +1946,7 @@ body.gm-drawer-open main.gm-pushable{transform:translateX(-46px) scale(.92);filt
             // one-at-a-time on every dashboard load.
             const [{ data: store }, { data: staffRow }] = await Promise.all([
                 gmStoreWithLegal(goldmindClient
-                    .from('stores').select('name, display_name, diamonds_enabled, rfid_enabled, currency, secondary_currency, secondary_currency_rate, debt_alert_days, debt_alert_customers, debt_alert_traders').eq('id', GOLDMIND_STORE_ID).maybeSingle()),
+                    .from('stores').select('name, display_name, diamonds_enabled, rfid_enabled, currency, secondary_currency, secondary_currency_rate, debt_alert_days, debt_alert_customers, debt_alert_traders, birthday_alerts_enabled').eq('id', GOLDMIND_STORE_ID).maybeSingle()),
                 goldmindClient
                     .from('staff').select('full_name, role, permissions').eq('user_id', session.user.id).eq('store_id', GOLDMIND_STORE_ID).maybeSingle()
             ]);
@@ -2123,6 +2125,48 @@ body.gm-drawer-open main.gm-pushable{transform:translateX(-46px) scale(.92);filt
                 document.getElementById('debtAlertBox').classList.remove('hidden');
             }
 
+            // Days until the next birthday (0 = today). A 29 Feb birthday falls on 28 Feb in other years.
+            function gmDaysToBirthday(dob, today) {
+                const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(dob || '');
+                if (!m) return null;
+                const t0 = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+                const on = function (y) { const mo = +m[2] - 1, d = +m[3]; const x = new Date(y, mo, d); return x.getMonth() === mo ? x : new Date(y, mo, d - 1); };
+                let next = on(t0.getFullYear());
+                if (next < t0) next = on(t0.getFullYear() + 1);
+                return Math.round((next - t0) / 86400000);
+            }
+            console.assert(gmDaysToBirthday('1990-12-06', new Date(2026, 11, 6)) === 0 && gmDaysToBirthday('1990-12-05', new Date(2026, 11, 6)) === 364
+                && gmDaysToBirthday('2000-02-29', new Date(2027, 1, 27)) === 1 && gmDaysToBirthday('', new Date()) === null);
+            async function renderBirthdayAlerts(storeRow, hasPermFn) {
+                if (storeRow.birthday_alerts_enabled !== true || !hasPermFn('view_customers')) return;
+                const orgIds = await gmOrgStoreIds();
+                const custs = await gmAllRowsList(() => goldmindClient.from('customers').select('id, name, phone, date_of_birth')
+                    .in('store_id', orgIds).not('date_of_birth', 'is', null).order('id'));
+                const today = new Date();
+                const list = custs.map(function (c) { return { c: c, d: gmDaysToBirthday(c.date_of_birth, today) }; })
+                    .filter(function (x) { return x.d !== null && x.d <= 7; })
+                    .sort(function (a, b) { return a.d - b.d || String(a.c.name).localeCompare(String(b.c.name), 'ar'); });
+                if (!list.length) return;
+                const esc = function (t) { return String(t).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
+                const nToday = list.filter(function (x) { return x.d === 0; }).length;
+                const when = function (d) { return d === 0 ? 'اليوم' : d === 1 ? 'غداً' : 'بعد ' + d + ' أيام'; };
+                const row = function (x) {
+                    const name = esc(x.c.name || '—');
+                    const wa = x.c.phone
+                        ? '<a class="dsk-wa" target="_blank" rel="noopener" aria-label="تهنئة عبر واتساب" title="تهنئة عبر واتساب" href="' + esc(gmWhatsAppUrl(x.c.phone, null, 'كل عام وأنتم بخير يا ' + (x.c.name || '') + '، نتمنى لكم عيد ميلاد سعيداً.')) + '"><span class="material-symbols-outlined" style="font-size:17px">chat</span></a>' : '';
+                    return '<div class="dsk-debt-r"><a href="customer-edit-ar.html?id=' + encodeURIComponent(x.c.id) + '" style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:inherit">' + name + '</a>'
+                        + '<span class="dsk-age"' + (x.d === 0 ? ' style="background:#FCE7F3;color:#9D174D"' : '') + '>' + when(x.d) + '</span>' + wa + '</div>';
+                };
+                const box = document.getElementById('bdayBox');
+                box.innerHTML = '<details' + (nToday ? ' open' : '') + '><summary class="dsk-debt-h flex items-center gap-2.5 cursor-pointer" style="background:linear-gradient(135deg,#B4955A,#8A6A2F);list-style:none">'
+                    + '<span class="material-symbols-outlined text-[19px]" aria-hidden="true">cake</span><span class="flex-1 text-[14px]"><b>أعياد ميلاد الزبائن</b> · '
+                    + (nToday ? nToday + ' اليوم' + (list.length > nToday ? ' · ' : '') : '') + (list.length > nToday ? (list.length - nToday) + ' هذا الأسبوع' : '') + '</span>'
+                    + '<span class="material-symbols-outlined" aria-hidden="true">expand_more</span></summary>'
+                    + '<div class="dsk-debt-b">' + list.slice(0, 12).map(row).join('')
+                    + (list.length > 12 ? '<a href="customers-ar.html" class="block text-center text-[13px] font-bold pt-2" style="color:#7A6640">و' + (list.length - 12) + ' آخرون — عرض العملاء</a>' : '') + '</div></details>';
+                box.classList.remove('hidden');
+            }
+
             const isOwner = staffRow && staffRow.role === 'owner';
             const hasPerm = (perm) => isOwner || (staffRow && staffRow.permissions && staffRow.permissions[perm] === true);
             // Exposed so the desktop quick-actions module (a separate
@@ -2130,6 +2174,7 @@ body.gm-drawer-open main.gm-pushable{transform:translateX(-46px) scale(.92);filt
             // using the exact same rules as everything else on this page.
             window.GOLDMIND_HAS_PERM = hasPerm;
             if (store) renderDebtAlerts(store, hasPerm).catch(function (e) { console.warn('debt alerts', e); });
+            if (store) renderBirthdayAlerts(store, hasPerm).catch(function (e) { console.warn('birthday alerts', e); });
             window.__goldmindDiamondsEnabled = !!(store && store.diamonds_enabled);
             if (typeof window.__dskInitQuickActions === 'function') window.__dskInitQuickActions();
             if (typeof window.__mobInitQuickActions === 'function') window.__mobInitQuickActions();
