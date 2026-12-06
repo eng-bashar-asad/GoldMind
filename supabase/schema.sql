@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict DRzGeAxf5gjHqvX8z3JmPcYA7UQM6nnYSdcLpJOcrJK1d7Gs3v6kFLNj5yJBe5Z
+\restrict tBZzI9bpB5SgPqFzjksN4oPTYQeKHCykPJlZvoK8gVxIFErbTgeciBoCqivISPL
 
 
 SET statement_timeout = 0;
@@ -1945,6 +1945,28 @@ CREATE FUNCTION public.gm_allocate_customer_credit(sid uuid, cust uuid) RETURNS 
 
 
 --
+-- Name: gm_audit_reason(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gm_audit_reason() RETURNS text
+    LANGUAGE plpgsql STABLE
+    SET search_path TO 'public'
+    AS $$
+declare h text;
+begin
+  h := nullif(current_setting('gm.reason', true), '');
+  if h is not null then return left(h, 500); end if;
+  h := nullif(current_setting('request.headers', true), '')::json->>'x-gm-reason';
+  if h is null then return null; end if;
+  begin
+    return left(convert_from(decode(h, 'base64'), 'UTF8'), 500);
+  exception when others then
+    return null;
+  end;
+end $$;
+
+
+--
 -- Name: gm_backup_key_ok(text); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -2280,6 +2302,670 @@ end $_$;
 
 
 --
+-- Name: gm_gl_acc(uuid, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gm_gl_acc(p_store uuid, p_key text) RETURNS uuid
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select id from public.gl_accounts where store_id = p_store and system_key = p_key;
+$$;
+
+
+--
+-- Name: gm_gl_account_guard(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gm_gl_account_guard() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'public'
+    AS $$
+begin
+  if old.system_key is not null and (new.system_key is distinct from old.system_key or new.type <> old.type) then
+    raise exception 'هذا حساب أساسي يستخدمه البرنامج — يمكن تغيير اسمه ورقمه فقط';
+  end if;
+  if new.system_key is null and old.system_key is null and new.type <> old.type and exists (select 1 from public.gl_lines where account_id = old.id) then
+    raise exception 'لا يمكن تغيير نوع حساب عليه قيود';
+  end if;
+  return new;
+end $$;
+
+
+--
+-- Name: gm_gl_add(uuid, uuid, text, numeric, numeric, text, uuid, text, uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gm_gl_add(p_entry uuid, p_store uuid, p_key text, p_amount numeric, p_gold numeric DEFAULT 0, p_ptype text DEFAULT NULL::text, p_pid uuid DEFAULT NULL::uuid, p_memo text DEFAULT NULL::text, p_account uuid DEFAULT NULL::uuid) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare a uuid := coalesce(p_account, public.gm_gl_acc(p_store, p_key)); amt numeric := round(coalesce(p_amount, 0), 2); g numeric := round(coalesce(p_gold, 0), 3);
+begin
+  if p_entry is null or (amt = 0 and g = 0) then return; end if;
+  if a is null then raise exception 'حساب % غير موجود في دليل الحسابات', p_key; end if;
+  insert into public.gl_lines (entry_id, store_id, account_id, debit, credit, gold_24k, party_type, party_id, memo)
+  values (p_entry, p_store, a, greatest(amt, 0), greatest(-amt, 0), g, p_ptype, case when p_ptype is null then null else p_pid end, p_memo);
+end $$;
+
+
+--
+-- Name: gm_gl_build_cash(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gm_gl_build_cash(p_id uuid) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare c record; i record; e uuid; amt numeric;
+begin
+  select * into c from public.cash_movements where id = p_id;
+  if not found then return; end if;
+  if c.trader_movement_id is not null
+     or exists (select 1 from public.customer_debts d where d.cash_movement_id = c.id)
+     or exists (select 1 from public.expense_entries x where x.cash_movement_id = c.id) then return; end if;
+  e := public.gm_gl_new_entry(c.store_id, (c.created_at at time zone 'Asia/Dubai')::date, 'cash_movements', c.id, c.description, c.currency);
+  if e is null then return; end if;
+  amt := case when c.direction = 'in' then 1 else -1 end * coalesce(c.amount, 0);
+  perform public.gm_gl_add(e, c.store_id, public.gm_gl_cash_key(c.box), amt, 0, null, null, c.description);
+  if c.invoice_id is not null then
+    select * into i from public.invoices where id = c.invoice_id;
+    if i.trader_id is not null then
+      perform public.gm_gl_add(e, c.store_id, 'traders', -amt, 0, 'trader', i.trader_id, 'دفعة فاتورة ' || coalesce(i.invoice_number, ''));
+    else
+      perform public.gm_gl_add(e, c.store_id, 'customers', -amt, 0, 'customer', i.customer_id, 'دفعة فاتورة ' || coalesce(i.invoice_number, ''));
+    end if;
+  elsif c.description ~ '^(عربون|استرجاع عربون)' then
+    perform public.gm_gl_add(e, c.store_id, 'customer_deposits', -amt, 0, null, null, c.description);
+  else
+    perform public.gm_gl_add(e, c.store_id, 'suspense', -amt, 0, null, null, coalesce(c.description, 'حركة صندوق'));
+  end if;
+  perform public.gm_gl_finish(e, c.store_id);
+end $$;
+
+
+--
+-- Name: gm_gl_build_debt(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gm_gl_build_debt(p_id uuid) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare d record; c record; e uuid; s numeric; amt numeric; cash_amt numeric;
+begin
+  select * into d from public.customer_debts where id = p_id;
+  if not found then return; end if;
+  if d.source in ('allocation', 'invoice_edit', 'return_credit') or (d.source is null and d.invoice_id is not null) then return; end if;
+  e := public.gm_gl_new_entry(d.store_id, (d.created_at at time zone 'Asia/Dubai')::date, 'customer_debts', d.id, d.notes, d.currency);
+  if e is null then return; end if;
+  s := case when d.movement_type = 'debt_increase' then 1 else -1 end;
+  amt := s * coalesce(d.cash_amount, 0);
+  perform public.gm_gl_add(e, d.store_id, 'customers', amt, s * coalesce(d.gold_grams_24k, 0), 'customer', d.customer_id, d.notes);
+  if d.cash_movement_id is not null then
+    select * into c from public.cash_movements where id = d.cash_movement_id;
+    cash_amt := case when c.direction = 'in' then 1 else -1 end * coalesce(c.amount, 0);
+    perform public.gm_gl_add(e, d.store_id, public.gm_gl_cash_key(c.box), cash_amt, 0, null, null, c.description);
+    perform public.gm_gl_add(e, d.store_id, 'suspense', -(amt + cash_amt), 0, null, null, 'فرق بين الدين وحركة الصندوق');
+  elsif d.source = 'discount' then
+    perform public.gm_gl_add(e, d.store_id, 'discount_given', -amt, 0, null, null, 'خصم للزبون');
+  elsif d.source = 'deposit' then
+    perform public.gm_gl_add(e, d.store_id, 'customer_deposits', -amt, 0, null, null, 'عربون مستعمل');
+  elsif d.source = 'opening_balance' then
+    perform public.gm_gl_add(e, d.store_id, 'opening_balance', -amt, 0, null, null, 'رصيد افتتاحي');
+  else
+    perform public.gm_gl_add(e, d.store_id, 'suspense', -amt, 0, null, null, 'حركة زبون بدون حركة صندوق: ' || coalesce(d.source, ''));
+  end if;
+  perform public.gm_gl_finish(e, d.store_id, 'inventory_pieces');
+end $$;
+
+
+--
+-- Name: gm_gl_build_expense(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gm_gl_build_expense(p_id uuid) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare x record; c record; g record; e uuid; acc uuid; key text := 'expenses'; cash_amt numeric; gold_out numeric;
+begin
+  select * into x from public.expense_entries where id = p_id;
+  if not found then return; end if;
+  e := public.gm_gl_new_entry(x.store_id, (x.created_at at time zone 'Asia/Dubai')::date, 'expense_entries', x.id, x.description);
+  if e is null then return; end if;
+  select * into g from public.inventory_gifts where expense_entry_id = x.id and status is distinct from 'reverted' limit 1;
+  select gl_account_id into acc from public.expense_categories where id = x.category_id;
+  if acc is null then
+    key := case when g.id is not null then 'gifts' when exists (select 1 from public.repair_gold_lines r where r.expense_entry_id = x.id) then 'repairs_gold' else 'expenses' end;
+  end if;
+  perform public.gm_gl_add(e, x.store_id, key, coalesce(x.amount, 0), 0, null, null, x.description, acc);
+  if x.cash_movement_id is not null then
+    select * into c from public.cash_movements where id = x.cash_movement_id;
+    cash_amt := case when c.direction = 'in' then 1 else -1 end * coalesce(c.amount, 0);
+    perform public.gm_gl_add(e, x.store_id, public.gm_gl_cash_key(c.box), cash_amt, 0, null, null, c.description);
+    perform public.gm_gl_add(e, x.store_id, 'suspense', -(coalesce(x.amount, 0) + cash_amt), 0, null, null, 'فرق بين المصروف وحركة الصندوق');
+  elsif g.id is not null then
+    perform public.gm_gl_add(e, x.store_id, 'inventory_pieces', -coalesce(g.fabrication_cost, 0), -coalesce(g.accounting_weight_grams, g.weight_grams, 0) * coalesce(g.karat, 0) / 24, null, null, 'قطعة هدية');
+    perform public.gm_gl_add(e, x.store_id, 'gold_position', -(coalesce(x.amount, 0) - coalesce(g.fabrication_cost, 0)), 0, null, null, 'قيمة ذهب الهدية');
+  elsif exists (select 1 from public.repair_gold_lines r where r.expense_entry_id = x.id) then
+    select coalesce(sum(r.grams * r.karat / 24.0), 0) into gold_out from public.repair_gold_lines r where r.expense_entry_id = x.id;
+    perform public.gm_gl_add(e, x.store_id, 'inventory_pieces', 0, -gold_out, null, null, 'ذهب من صندوق الكسر');
+    perform public.gm_gl_add(e, x.store_id, 'gold_position', -coalesce(x.amount, 0), 0, null, null, 'قيمة ذهب التصليح');
+  else
+    perform public.gm_gl_add(e, x.store_id, 'suspense', -coalesce(x.amount, 0), 0, null, null, 'مصروف بدون حركة صندوق');
+  end if;
+  perform public.gm_gl_finish(e, x.store_id);
+end $$;
+
+
+--
+-- Name: gm_gl_build_invoice(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gm_gl_build_invoice(p_id uuid) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare
+  i record; it record; e uuid; vm numeric;
+  pkey text; ptype text; pid uuid;
+  sgn numeric; rev numeric; vat numeric; w numeric; k numeric; price numeric; gv numeric; fab numeric; dia numeric; acc numeric; per_g numeric;
+  t_rev numeric := 0; t_vat numeric := 0; t_gv numeric := 0; t_fab numeric := 0; t_dia numeric := 0; t_acc numeric := 0; t_w24 numeric := 0;
+  t_total numeric := 0; t_pos numeric := 0; t_gain numeric := 0; t_diaBuy numeric := 0;
+begin
+  select * into i from public.invoices where id = p_id;
+  if not found or i.status = 'cancelled' then return; end if;
+  e := public.gm_gl_new_entry(i.store_id, (i.created_at at time zone 'Asia/Dubai')::date, 'invoices', i.id, coalesce(i.invoice_number, ''), i.currency);
+  if e is null then return; end if;
+  select 1 + coalesce(vat_rate, 0) / 100.0 into vm from public.stores where id = i.store_id;
+  if i.trader_id is not null then pkey := 'traders'; ptype := 'trader'; pid := i.trader_id;
+  else pkey := 'customers'; ptype := 'customer'; pid := i.customer_id; end if;
+                -- a purchase paid «by deposit» is a deposit the customer now holds with us
+                  if i.type in ('buyRetail', 'buyTrader') and i.payment_method = 'deposit' then pkey := 'customer_deposits'; ptype := null; pid := null; end if;
+  if i.type in ('sale', 'sell', 'return') then
+    for it in
+      select ii.*, p.cost_fabrication_per_gram p_cost, p.purchase_cost p_purchase, p.accent_diamond_carat p_ac, p.accent_diamond_price_per_carat p_ap,
+             l.cost_fabrication_per_gram l_cost, d.diamond_carat d_c, d.diamond_price_per_carat d_p, d.has_gold d_hg, d.gold_cost_fabrication_per_gram d_cost,
+             (select gp.price_per_gram from public.gold_prices gp where gp.store_id = i.store_id and gp.karat = ii.karat) live_price
+        from public.invoice_items ii
+        left join public.pieces p on p.id = ii.piece_id
+        left join public.gold_stock_lots l on l.id = ii.gold_stock_lot_id
+        left join public.diamond_pieces d on d.id = ii.diamond_piece_id
+       where ii.invoice_id = i.id
+    loop
+      sgn := case when i.type = 'return' or coalesce(it.line_total, 0) < 0 then -1 else 1 end;
+      rev := sgn * abs(coalesce(it.line_total, 0));
+      vat := rev - rev / vm;
+      w := coalesce(it.accounting_weight_grams, it.weight_grams, 0);
+      k := coalesce(it.karat, 0);
+      price := coalesce(it.gold_price_per_gram, it.live_price, 0);
+      gv := sgn * w * price;
+      per_g := coalesce(it.p_cost, it.l_cost, case when it.d_hg then it.d_cost end, 0);
+      fab := case when it.piece_id is null and it.diamond_piece_id is null and coalesce(it.fabrication_fee, 0) <> 0 then sgn * it.fabrication_fee else sgn * w * per_g end;
+      dia := case when it.diamond_piece_id is not null then sgn * coalesce(it.d_c, 0) * coalesce(it.d_p, 0) else 0 end;
+      acc := case when it.piece_id is not null then sgn * coalesce(it.p_ac, 0) * coalesce(it.p_ap, 0) else 0 end;
+      if it.piece_id is not null and it.p_purchase is not null then gv := sgn * it.p_purchase; fab := 0; acc := 0; end if;
+      t_rev := t_rev + rev; t_vat := t_vat + vat; t_gv := t_gv + gv; t_fab := t_fab + fab; t_dia := t_dia + dia; t_acc := t_acc + acc;
+      t_w24 := t_w24 + sgn * w * k / 24;
+    end loop;
+    perform public.gm_gl_add(e, i.store_id, pkey, t_rev, 0, ptype, pid, 'قيمة الفاتورة');
+    perform public.gm_gl_add(e, i.store_id, case when i.type = 'return' then 'sales_returns' else 'sales' end, -(t_rev - t_vat), 0, null, null, 'المبيع بدون ضريبة');
+    perform public.gm_gl_add(e, i.store_id, 'vat_out', -t_vat, 0, null, null, 'ضريبة المخرجات');
+    perform public.gm_gl_add(e, i.store_id, 'cogs', t_gv + t_fab + t_dia + t_acc, 0, null, null, 'كلفة المباع (ذهب + مصنعية + ألماس)');
+    perform public.gm_gl_add(e, i.store_id, 'inventory_pieces', -(t_fab + t_acc), -t_w24, null, null, 'خروج من المخزون');
+    perform public.gm_gl_add(e, i.store_id, 'inventory_diamonds', -t_dia, 0, null, null, 'ألماس مباع');
+    perform public.gm_gl_add(e, i.store_id, 'gold_position', -t_gv, 0, null, null, 'قيمة الذهب المباع');
+    perform public.gm_gl_finish(e, i.store_id);
+  elsif i.type in ('buyRetail', 'buyTrader') then
+    for it in select ii.* from public.invoice_items ii where ii.invoice_id = i.id loop
+      t_total := t_total + coalesce(it.line_total, 0);
+      w := coalesce(it.weight_grams, 0); k := coalesce(it.karat, 0);
+      if it.diamond_stock_lot_id is not null or it.diamond_piece_id is not null then
+        t_diaBuy := t_diaBuy + coalesce(it.line_total, 0);
+      elsif i.type = 'buyRetail' and it.gold_stock_lot_id is not null and it.gold_price_per_gram is not null then
+        t_pos := t_pos + w * it.gold_price_per_gram;
+        t_gain := t_gain + w * it.gold_price_per_gram - coalesce(it.line_total, 0);
+        t_w24 := t_w24 + w * k / 24;
+      else
+        t_pos := t_pos + coalesce(it.line_total, 0);
+        t_w24 := t_w24 + w * k / 24;
+      end if;
+    end loop;
+    perform public.gm_gl_add(e, i.store_id, pkey, -t_total, 0, ptype, pid, 'قيمة المشتريات');
+    perform public.gm_gl_add(e, i.store_id, 'vat_in', coalesce(i.vat_amount, 0), 0, null, null, 'ضريبة المدخلات');
+    perform public.gm_gl_add(e, i.store_id, 'gold_position', t_pos - coalesce(i.vat_amount, 0), 0, null, null, 'قيمة الذهب المشترى');
+    perform public.gm_gl_add(e, i.store_id, 'inventory_pieces', 0, t_w24, null, null, 'دخول ذهب للمخزون');
+    perform public.gm_gl_add(e, i.store_id, 'inventory_diamonds', t_diaBuy, 0, null, null, 'ألماس مشترى');
+    perform public.gm_gl_add(e, i.store_id, 'scrap_gain', -t_gain, 0, null, null, 'ربح شراء الكسر');
+    perform public.gm_gl_finish(e, i.store_id);
+  else
+    perform public.gm_gl_add(e, i.store_id, pkey, coalesce(i.total_amount, 0), 0, ptype, pid, 'نوع فاتورة غير معروف: ' || coalesce(i.type, ''));
+    perform public.gm_gl_add(e, i.store_id, 'suspense', -coalesce(i.total_amount, 0), 0, null, null, 'بحاجة لتصنيف');
+    perform public.gm_gl_finish(e, i.store_id);
+  end if;
+end $$;
+
+
+--
+-- Name: gm_gl_build_loss(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gm_gl_build_loss(p_id uuid) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare l record; e uuid;
+begin
+  select * into l from public.gold_loss_log where id = p_id;
+  if not found or l.cancelled_at is not null then return; end if;
+  e := public.gm_gl_new_entry(l.store_id, (coalesce(l.happened_at, l.created_at) at time zone 'Asia/Dubai')::date, 'gold_loss_log', l.id, l.notes);
+  if e is null then return; end if;
+  if l.kind = 'scrap_sale' then
+    perform public.gm_gl_add(e, l.store_id, 'gold_diff_gain', coalesce(l.value, 0), 0, null, null, 'بيع كسر');
+    perform public.gm_gl_add(e, l.store_id, 'gold_position', -coalesce(l.value, 0), 0, null, null, 'بيع كسر');
+  else
+    perform public.gm_gl_add(e, l.store_id, 'gold_loss', coalesce(l.value, 0), 0, null, null, 'خياس الذهب');
+    perform public.gm_gl_add(e, l.store_id, 'inventory_pieces', 0, -coalesce(l.grams_24k, 0), null, null, 'ذهب مفقود');
+    perform public.gm_gl_add(e, l.store_id, 'gold_position', -coalesce(l.value, 0), 0, null, null, 'قيمة الخياس');
+  end if;
+  perform public.gm_gl_finish(e, l.store_id);
+end $$;
+
+
+--
+-- Name: gm_gl_build_opening(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gm_gl_build_opening(p_store uuid) RETURNS integer
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+                      declare
+                        start_d date; cutoff timestamptz; e uuid; r record; price24 numeric; gold_total numeric; n int;
+                        begin
+                          select gl_start_date into start_d from public.stores where id = p_store;
+                            if start_d is null then return 0; end if;
+                              cutoff := (start_d::timestamp at time zone 'Asia/Dubai');
+                                delete from public.gl_entries where source_table = 'opening' and source_id = p_store;
+                                  insert into public.gl_entries (store_id, entry_date, source_table, source_id, memo)
+                                    values (p_store, start_d, 'opening', p_store, 'القيد الافتتاحي') returning id into e;
+
+                                      -- cash and bank
+                                        for r in select box, sum(case when direction = 'in' then amount else -amount end) v
+                                                     from public.cash_movements where store_id = p_store and created_at < cutoff group by box loop
+                                                         perform public.gm_gl_add(e, p_store, public.gm_gl_cash_key(r.box), r.v, 0, null, null, 'رصيد افتتاحي');
+                                                           end loop;
+                                                             -- customers (as the program's debt ledger)
+                                                               for r in select customer_id,
+                                                                                 sum(case when movement_type = 'debt_increase' then 1 else -1 end * coalesce(cash_amount, 0)) v,
+                                                                                                   sum(case when movement_type = 'debt_increase' then 1 else -1 end * coalesce(gold_grams_24k, 0)) g
+                                                                                                                from public.customer_debts where store_id = p_store and created_at < cutoff group by customer_id loop
+                                                                                                                    perform public.gm_gl_add(e, p_store, 'customers', r.v, r.g, 'customer', r.customer_id, 'رصيد افتتاحي');
+                                                                                                                      end loop;
+                                                                                                                        -- traders (as ledger-ar.html)
+                                                                                                                          for r in select trader_id,
+                                                                                                                                            sum(case when movement_type = 'debt_decrease' then 1 else -1 end * coalesce(fab_fee_amount, 0)) v,
+                                                                                                                                                              sum(case when movement_type = 'debt_decrease' then 1 else -1 end * coalesce(gold_24k_equivalent, 0)) g
+                                                                                                                                                                           from public.trader_movements where store_id = p_store and created_at < cutoff group by trader_id loop
+                                                                                                                                                                               perform public.gm_gl_add(e, p_store, 'traders', r.v, r.g, 'trader', r.trader_id, 'رصيد افتتاحي');
+                                                                                                                                                                                 end loop;
+                                                                                                                                                                                   -- stock: pieces (making + accent stones), gold by weight, diamonds
+                                                                                                                                                                                     perform public.gm_gl_add(e, p_store, 'inventory_pieces',
+                                                                                                                                                                                         (select coalesce(sum(case when purchase_cost is not null then 0
+                                                                                                                                                                                                                       else coalesce(accounting_weight_grams, weight_grams, 0) * coalesce(cost_fabrication_per_gram, 0)
+                                                                                                                                                                                                                                                          + coalesce(accent_diamond_carat, 0) * coalesce(accent_diamond_price_per_carat, 0) end), 0)
+                                                                                                                                                                                                                                                                 from public.pieces where store_id = p_store and status in ('available', 'reserved'))
+                                                                                                                                                                                                                                                                     + (select coalesce(sum(weight_grams_remaining * coalesce(cost_fabrication_per_gram, 0)), 0)
+                                                                                                                                                                                                                                                                              from public.gold_stock_lots where store_id = p_store and weight_grams_remaining > 0),
+                                                                                                                                                                                                                                                                                  (select coalesce(sum(coalesce(accounting_weight_grams, weight_grams, 0) * coalesce(karat, 0) / 24.0), 0)
+                                                                                                                                                                                                                                                                                         from public.pieces where store_id = p_store and status in ('available', 'reserved'))
+                                                                                                                                                                                                                                                                                             + (select coalesce(sum(weight_grams_remaining * coalesce(karat, 0) / 24.0), 0)
+                                                                                                                                                                                                                                                                                                      from public.gold_stock_lots where store_id = p_store and weight_grams_remaining > 0),
+                                                                                                                                                                                                                                                                                                          null, null, 'مخزون أول المدة');
+                                                                                                                                                                                                                                                                                                            perform public.gm_gl_add(e, p_store, 'inventory_diamonds',
+                                                                                                                                                                                                                                                                                                                (select coalesce(sum(coalesce(diamond_carat, 0) * coalesce(diamond_price_per_carat, 0) + coalesce(secondary_stones_cost, 0)), 0)
+                                                                                                                                                                                                                                                                                                                       from public.diamond_pieces where store_id = p_store and status = 'available'),
+                                                                                                                                                                                                                                                                                                                           (select coalesce(sum(case when has_gold then coalesce(gold_weight_grams, 0) * coalesce(gold_karat, 0) / 24.0 else 0 end), 0)
+                                                                                                                                                                                                                                                                                                                                  from public.diamond_pieces where store_id = p_store and status = 'available'),
+                                                                                                                                                                                                                                                                                                                                      null, null, 'ألماس أول المدة');
+                                                                                                                                                                                                                                                                                                                                        -- pieces bought for a price carry that price as their gold value
+                                                                                                                                                                                                                                                                                                                                          perform public.gm_gl_add(e, p_store, 'gold_position',
+                                                                                                                                                                                                                                                                                                                                              (select coalesce(sum(purchase_cost), 0) from public.pieces where store_id = p_store and status in ('available', 'reserved') and purchase_cost is not null),
+                                                                                                                                                                                                                                                                                                                                                  0, null, null, 'قطع مشتراة بسعر');
+                                                                                                                                                                                                                                                                                                                                                    -- deposits customers still hold
+                                                                                                                                                                                                                                                                                                                                                      perform public.gm_gl_add(e, p_store, 'customer_deposits',
+                                                                                                                                                                                                                                                                                                                                                          -(select coalesce(sum(amount), 0) from public.customer_deposits where store_id = p_store and status = 'active' and created_at < cutoff),
+                                                                                                                                                                                                                                                                                                                                                              0, null, null, 'عربون أول المدة');
+                                                                                                                                                                                                                                                                                                                                                                -- net gold held, valued at the 24k price of the day
+                                                                                                                                                                                                                                                                                                                                                                  select coalesce(sum(gold_24k), 0) into gold_total from public.gl_lines where entry_id = e;
+                                                                                                                                                                                                                                                                                                                                                                    select price_per_gram into price24 from public.gold_prices where store_id = p_store and karat = 24;
+                                                                                                                                                                                                                                                                                                                                                                      perform public.gm_gl_add(e, p_store, 'gold_position', gold_total * coalesce(price24, 0), -gold_total, null, null,
+                                                                                                                                                                                                                                                                                                                                                                          'قيمة الذهب بسعر ' || coalesce(price24::text, '—') || ' للغرام عيار 24');
+                                                                                                                                                                                                                                                                                                                                                                            -- what is left is the opening equity
+                                                                                                                                                                                                                                                                                                                                                                              perform public.gm_gl_add(e, p_store, 'opening_balance',
+                                                                                                                                                                                                                                                                                                                                                                                  -(select coalesce(sum(debit - credit), 0) from public.gl_lines where entry_id = e), 0, null, null, 'حقوق الملكية الافتتاحية');
+                                                                                                                                                                                                                                                                                                                                                                                    select count(*) into n from public.gl_lines where entry_id = e;
+                                                                                                                                                                                                                                                                                                                                                                                      if n = 0 then delete from public.gl_entries where id = e; end if;
+                                                                                                                                                                                                                                                                                                                                                                                        update public.stores set gl_opening_done = true where id = p_store;
+                                                                                                                                                                                                                                                                                                                                                                                          return n;
+                                                                                                                                                                                                                                                                                                                                                                                          end $$;
+
+
+--
+-- Name: gm_gl_build_svl(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gm_gl_build_svl(p_id uuid) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare v record; e uuid; s numeric; w24 numeric;
+begin
+  select l.*, sv.created_at sv_date, sv.voucher_number into v from public.stock_voucher_lines l join public.stock_vouchers sv on sv.id = l.voucher_id where l.id = p_id;
+  if not found then return; end if;
+  e := public.gm_gl_new_entry(v.store_id, (v.sv_date at time zone 'Asia/Dubai')::date, 'stock_voucher_lines', v.id, v.voucher_number);
+  if e is null then return; end if;
+  s := case when v.direction = 'in' then 1 else -1 end;
+  w24 := coalesce(v.accounting_weight_grams, v.weight_grams, 0) * coalesce(v.karat, 0) / 24;
+  perform public.gm_gl_add(e, v.store_id, 'inventory_pieces', s * coalesce(v.cost_value, 0), s * w24, null, null, coalesce(v.barcode, 'سطر سند'));
+  perform public.gm_gl_add(e, v.store_id, 'modification_wip', -s * coalesce(v.cost_value, 0), -s * w24, null, null, 'طرف السند');
+  perform public.gm_gl_finish(e, v.store_id);
+end $$;
+
+
+--
+-- Name: gm_gl_build_tm(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gm_gl_build_tm(p_id uuid) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare
+  m record; pc record; e uuid; s numeric; money numeric; gold numeric; cash_total numeric := 0; rest numeric;
+  r record; gold_key text := 'inventory_pieces'; k numeric; billed numeric; piece_acc numeric; per_g numeric;
+  cost numeric; diff24 numeric; price24 numeric;
+begin
+  select * into m from public.trader_movements where id = p_id;
+  if not found then return; end if;
+  e := public.gm_gl_new_entry(m.store_id, (m.created_at at time zone 'Asia/Dubai')::date, 'trader_movements', m.id, coalesce(m.voucher_no, m.batch_ref, m.source), m.currency);
+  if e is null then return; end if;
+  s := case when m.movement_type = 'debt_decrease' then 1 else -1 end;
+  money := s * coalesce(m.fab_fee_amount, 0);
+  gold := s * coalesce(m.gold_24k_equivalent, 0);
+  perform public.gm_gl_add(e, m.store_id, 'traders', money, gold, 'trader', m.trader_id, m.notes);
+  for r in select * from public.cash_movements where trader_movement_id = m.id loop
+    perform public.gm_gl_add(e, m.store_id, public.gm_gl_cash_key(r.box), case when r.direction = 'in' then 1 else -1 end * coalesce(r.amount, 0), 0, null, null, r.description);
+    cash_total := cash_total + case when r.direction = 'in' then 1 else -1 end * coalesce(r.amount, 0);
+  end loop;
+  rest := -(money + cash_total);
+  if m.source = 'stock_received' then
+    perform public.gm_gl_add(e, m.store_id, 'inventory_pieces', rest, 0, null, null, 'مصنعية بضاعة مستلمة');
+  elsif m.source = 'stock_given' then
+    k := coalesce(m.karat, 0);
+    select * into pc from public.pieces where id = m.piece_id;
+    billed := case when k > 0 and coalesce(m.gold_24k_equivalent, 0) <> 0 then m.gold_24k_equivalent * 24 / k else coalesce(m.accounting_weight_grams, m.weight_grams, 0) end;
+    piece_acc := coalesce(m.piece_acc_weight, pc.accounting_weight_grams, pc.weight_grams, billed);
+    if m.sale_cost is not null then
+      cost := m.sale_cost;
+      per_g := coalesce(pc.cost_fabrication_per_gram, m.cost_fab_per_gram, 0);
+      perform public.gm_gl_add(e, m.store_id, 'inventory_pieces', -s * piece_acc * per_g, -s * piece_acc * k / 24, null, null, 'قطعة بسعر ثابت');
+      perform public.gm_gl_add(e, m.store_id, 'gold_position', -s * (cost - piece_acc * per_g), 0, null, null, 'قيمة ذهب القطعة');
+      perform public.gm_gl_add(e, m.store_id, 'trader_making_gain', rest + s * cost, 0, null, null, 'ربح القطعة');
+    else
+      per_g := coalesce(pc.cost_fabrication_per_gram, m.cost_fab_per_gram, 0);
+      cost := piece_acc * per_g;
+      diff24 := (billed - piece_acc) * k / 24;
+      price24 := coalesce(m.gold_price_24k, (select gp.price_per_gram from public.gold_prices gp where gp.store_id = m.store_id and gp.karat = 24), 0);
+      perform public.gm_gl_add(e, m.store_id, 'inventory_pieces', -s * cost, -s * piece_acc * k / 24, null, null, 'خروج للتاجر بالكلفة');
+      perform public.gm_gl_add(e, m.store_id, 'trader_making_gain', rest + s * cost, 0, null, null, 'ربح المصنعية');
+      perform public.gm_gl_add(e, m.store_id, 'gold_position', s * diff24 * price24, 0, null, null, 'فرق الذهب');
+      perform public.gm_gl_add(e, m.store_id, 'gold_diff_gain', -s * diff24 * price24, 0, null, null, 'ربح فرق الذهب');
+    end if;
+    gold_key := 'gold_position';
+  elsif m.source in ('settlement', 'scrap_given') then
+    perform public.gm_gl_add(e, m.store_id, 'suspense', rest, 0, null, null, 'تسوية نقدية بدون حركة صندوق');
+  elsif m.source in ('cash_in', 'cash_out') then
+    perform public.gm_gl_add(e, m.store_id, 'suspense', rest, 0, null, null, 'دفعة بدون حركة صندوق');
+  elsif m.source = 'gold_to_cash' then
+    perform public.gm_gl_add(e, m.store_id, 'gold_position', rest, 0, null, null, 'تسكير ذهب بنقد');
+    gold_key := 'gold_position';
+  elsif m.source = 'discount' then
+    perform public.gm_gl_add(e, m.store_id, case when m.movement_type = 'debt_increase' then 'discount_given' else 'discount_gain' end, rest, 0, null, null, 'خصم');
+  elsif m.source = 'opening_balance' then
+    perform public.gm_gl_add(e, m.store_id, 'opening_balance', rest, 0, null, null, 'رصيد افتتاحي');
+    gold_key := 'opening_balance';
+  else
+    perform public.gm_gl_add(e, m.store_id, 'suspense', rest, 0, null, null, 'حركة تاجر: ' || coalesce(m.source, ''));
+    gold_key := 'suspense';
+  end if;
+  perform public.gm_gl_finish(e, m.store_id, gold_key);
+end $$;
+
+
+--
+-- Name: gm_gl_cash_key(text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gm_gl_cash_key(p_box text) RETURNS text
+    LANGUAGE sql IMMUTABLE
+    AS $$ select case when p_box = 'bank' then 'bank' else 'cash_main' end $$;
+
+
+--
+-- Name: gm_gl_entry_balanced(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gm_gl_entry_balanced() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'public'
+    AS $$
+declare e uuid := coalesce(new.entry_id, old.entry_id); d numeric; c numeric;
+begin
+  if not exists (select 1 from public.gl_entries where id = e) then return null; end if;
+  select coalesce(sum(debit), 0), coalesce(sum(credit), 0) into d, c from public.gl_lines where entry_id = e;
+  if d <> c then raise exception 'القيد غير متوازن: مدين % ≠ دائن %', d, c; end if;
+  return null;
+end $$;
+
+
+--
+-- Name: gm_gl_finish(uuid, uuid, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gm_gl_finish(p_entry uuid, p_store uuid, p_gold_key text DEFAULT 'gold_position'::text) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare d numeric; g numeric;
+begin
+  if p_entry is null then return; end if;
+  select coalesce(sum(debit - credit), 0), coalesce(sum(gold_24k), 0) into d, g from public.gl_lines where entry_id = p_entry;
+  if g <> 0 then perform public.gm_gl_add(p_entry, p_store, p_gold_key, 0, -g, null, null, 'موازنة الذهب'); end if;
+  if abs(d) > 0.05 then raise exception 'القيد غير متوازن بفرق %', d; end if;
+  if d <> 0 then perform public.gm_gl_add(p_entry, p_store, 'gold_diff_gain', -d, 0, null, null, 'فرق تقريب'); end if;
+  if not exists (select 1 from public.gl_lines where entry_id = p_entry) then delete from public.gl_entries where id = p_entry; end if;
+end $$;
+
+
+--
+-- Name: gm_gl_new_entry(uuid, date, text, uuid, text, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gm_gl_new_entry(p_store uuid, p_date date, p_table text, p_id uuid, p_memo text, p_currency text DEFAULT NULL::text) RETURNS uuid
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare e uuid; start_d date;
+begin
+  select gl_start_date into start_d from public.stores where id = p_store;
+  if start_d is null or p_date is null or p_date < start_d then return null; end if;
+  insert into public.gl_entries (store_id, entry_date, source_table, source_id, memo, currency, created_by)
+  values (p_store, p_date, p_table, p_id, p_memo, p_currency, (select id from public.staff where user_id = auth.uid() and store_id = p_store limit 1))
+  returning id into e;
+  return e;
+end $$;
+
+
+--
+-- Name: gm_gl_on_change(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gm_gl_on_change() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare j jsonb := to_jsonb(coalesce(new, old)); o jsonb := case when tg_op = 'UPDATE' then to_jsonb(old) end; r record;
+begin
+  if coalesce((j->>'created_at')::timestamptz, now()) < (select min(gl_start_date) from public.stores)
+     and (o is null or (o->>'created_at')::timestamptz < (select min(gl_start_date) from public.stores)) then
+    return null;
+  end if;
+  case tg_table_name
+    when 'invoices' then perform public.gm_gl_post('invoices', (j->>'id')::uuid);
+    when 'invoice_items' then
+      perform public.gm_gl_post('invoices', (j->>'invoice_id')::uuid);
+      if o is not null and o->>'invoice_id' is distinct from j->>'invoice_id' then perform public.gm_gl_post('invoices', (o->>'invoice_id')::uuid); end if;
+    when 'cash_movements' then
+      perform public.gm_gl_post('cash_movements', (j->>'id')::uuid);
+      perform public.gm_gl_post('trader_movements', (j->>'trader_movement_id')::uuid);
+      if o is not null and o->>'trader_movement_id' is distinct from j->>'trader_movement_id' then perform public.gm_gl_post('trader_movements', (o->>'trader_movement_id')::uuid); end if;
+      for r in select id from public.customer_debts where cash_movement_id = (j->>'id')::uuid loop perform public.gm_gl_post('customer_debts', r.id); end loop;
+      for r in select id from public.expense_entries where cash_movement_id = (j->>'id')::uuid loop perform public.gm_gl_post('expense_entries', r.id); end loop;
+    when 'trader_movements' then perform public.gm_gl_post('trader_movements', (j->>'id')::uuid);
+    when 'customer_debts' then
+      perform public.gm_gl_post('customer_debts', (j->>'id')::uuid);
+      perform public.gm_gl_post('cash_movements', (j->>'cash_movement_id')::uuid);
+      if o is not null then perform public.gm_gl_post('cash_movements', (o->>'cash_movement_id')::uuid); end if;
+    when 'expense_entries' then
+      perform public.gm_gl_post('expense_entries', (j->>'id')::uuid);
+      perform public.gm_gl_post('cash_movements', (j->>'cash_movement_id')::uuid);
+      if o is not null then perform public.gm_gl_post('cash_movements', (o->>'cash_movement_id')::uuid); end if;
+    when 'inventory_gifts' then perform public.gm_gl_post('expense_entries', (j->>'expense_entry_id')::uuid);
+    when 'repair_gold_lines' then perform public.gm_gl_post('expense_entries', (j->>'expense_entry_id')::uuid);
+    when 'gold_loss_log' then perform public.gm_gl_post('gold_loss_log', (j->>'id')::uuid);
+    when 'stock_voucher_lines' then perform public.gm_gl_post('stock_voucher_lines', (j->>'id')::uuid);
+    else null;
+  end case;
+  return null;
+end $$;
+
+
+--
+-- Name: gm_gl_open_due_books(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gm_gl_open_due_books() RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+                                                                                                                                                                                                                                                                                                                                                                                                    declare s uuid;
+                                                                                                                                                                                                                                                                                                                                                                                                    begin
+                                                                                                                                                                                                                                                                                                                                                                                                      for s in select id from public.stores
+                                                                                                                                                                                                                                                                                                                                                                                                                  where not gl_opening_done and gl_start_date <= (now() at time zone 'Asia/Dubai')::date loop
+                                                                                                                                                                                                                                                                                                                                                                                                                      begin
+                                                                                                                                                                                                                                                                                                                                                                                                                            perform public.gm_gl_build_opening(s);
+                                                                                                                                                                                                                                                                                                                                                                                                                                exception when others then
+                                                                                                                                                                                                                                                                                                                                                                                                                                      insert into public.gl_post_errors (store_id, source_table, source_id, message) values (s, 'opening', s, sqlerrm)
+                                                                                                                                                                                                                                                                                                                                                                                                                                            on conflict (source_table, source_id) do update set message = excluded.message, created_at = now();
+                                                                                                                                                                                                                                                                                                                                                                                                                                                end;
+                                                                                                                                                                                                                                                                                                                                                                                                                                                  end loop;
+                                                                                                                                                                                                                                                                                                                                                                                                                                                  end $$;
+
+
+--
+-- Name: gm_gl_period_guard(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gm_gl_period_guard() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+begin
+  if auth.uid() is null then return coalesce(new, old); end if;
+  if tg_op <> 'INSERT' and public.gm_period_locked(old.store_id, old.entry_date) then raise exception 'الفترة مقفلة — لا يمكن تعديل قيود بتاريخ فيها' using errcode = '42501'; end if;
+  if tg_op <> 'DELETE' and public.gm_period_locked(new.store_id, new.entry_date) then raise exception 'الفترة مقفلة — لا يمكن تسجيل قيود بتاريخ فيها' using errcode = '42501'; end if;
+  return coalesce(new, old);
+end $$;
+
+
+--
+-- Name: gm_gl_post(text, uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gm_gl_post(p_table text, p_id uuid) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $_$
+declare sid uuid;
+begin
+  if p_id is null then return; end if;
+  begin
+    delete from public.gl_entries where source_table = p_table and source_id = p_id;
+    delete from public.gl_post_errors where source_table = p_table and source_id = p_id;
+    case p_table
+      when 'invoices' then perform public.gm_gl_build_invoice(p_id);
+      when 'cash_movements' then perform public.gm_gl_build_cash(p_id);
+      when 'trader_movements' then perform public.gm_gl_build_tm(p_id);
+      when 'customer_debts' then perform public.gm_gl_build_debt(p_id);
+      when 'expense_entries' then perform public.gm_gl_build_expense(p_id);
+      when 'gold_loss_log' then perform public.gm_gl_build_loss(p_id);
+      when 'stock_voucher_lines' then perform public.gm_gl_build_svl(p_id);
+      else null;
+    end case;
+  exception when others then
+    execute format('select store_id from public.%I where id = $1', p_table) into sid using p_id;
+    insert into public.gl_post_errors (store_id, source_table, source_id, message) values (sid, p_table, p_id, sqlerrm)
+    on conflict (source_table, source_id) do update set message = excluded.message, created_at = now();
+  end;
+end $_$;
+
+
+--
+-- Name: gm_gl_rebuild_opening(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gm_gl_rebuild_opening(p_store uuid) RETURNS integer
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+                                                                                                                                                                                                                                                                                                                                                                                          declare start_d date;
+                                                                                                                                                                                                                                                                                                                                                                                          begin
+                                                                                                                                                                                                                                                                                                                                                                                            if not public.gm_is_store_owner(p_store) then raise exception 'إعادة بناء القيد الافتتاحي للمالك فقط' using errcode = '42501'; end if;
+                                                                                                                                                                                                                                                                                                                                                                                              select gl_start_date into start_d from public.stores where id = p_store;
+                                                                                                                                                                                                                                                                                                                                                                                                if start_d > (now() at time zone 'Asia/Dubai')::date then raise exception 'الدفتر يبدأ في % — القيد الافتتاحي يُبنى في ذلك اليوم', start_d; end if;
+                                                                                                                                                                                                                                                                                                                                                                                                  if public.gm_period_locked(p_store, start_d) then raise exception 'الفترة مقفلة — افتحها أولاً'; end if;
+                                                                                                                                                                                                                                                                                                                                                                                                    return public.gm_gl_build_opening(p_store);
+                                                                                                                                                                                                                                                                                                                                                                                                    end $$;
+
+
+--
+-- Name: gm_gl_trial_balance(uuid, date, date); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gm_gl_trial_balance(p_store uuid, p_from date, p_to date) RETURNS TABLE(account_id uuid, code text, name text, type text, parent_id uuid, system_key text, opening numeric, debit numeric, credit numeric, closing numeric, gold_opening numeric, gold_change numeric, gold_closing numeric)
+    LANGUAGE sql STABLE
+    SET search_path TO 'public'
+    AS $$
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  select a.id, a.code, a.name, a.type, a.parent_id, a.system_key,
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           coalesce(sum(l.debit - l.credit) filter (where e.entry_date < p_from), 0),
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    coalesce(sum(l.debit) filter (where e.entry_date between p_from and p_to), 0),
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             coalesce(sum(l.credit) filter (where e.entry_date between p_from and p_to), 0),
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      coalesce(sum(l.debit - l.credit) filter (where e.entry_date <= p_to), 0),
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               coalesce(sum(l.gold_24k) filter (where e.entry_date < p_from), 0),
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        coalesce(sum(l.gold_24k) filter (where e.entry_date between p_from and p_to), 0),
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 coalesce(sum(l.gold_24k) filter (where e.entry_date <= p_to), 0)
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     from public.gl_accounts a
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         left join public.gl_lines l on l.account_id = a.id
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             left join public.gl_entries e on e.id = l.entry_id
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                where a.store_id = p_store
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   group by a.id
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      order by a.code;
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      $$;
+
+
+--
 -- Name: gm_invoice_audit_guard(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -2455,6 +3141,29 @@ $$;
 
 
 --
+-- Name: gm_lock_period(uuid, date, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gm_lock_period(p_store uuid, p_until date, p_note text DEFAULT NULL::text) RETURNS date
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare cur date; this_month date := date_trunc('month', (now() at time zone 'Asia/Dubai'))::date;
+begin
+  if not public.has_permission('close_period', p_store) then raise exception 'ليس لديك صلاحية إقفال الفترات' using errcode = '42501'; end if;
+  if p_until is null or p_until <> (date_trunc('month', p_until) + interval '1 month - 1 day')::date then raise exception 'الإقفال يكون حتى آخر يوم في الشهر'; end if;
+  if p_until >= this_month then raise exception 'لا يمكن إقفال الشهر الحالي قبل انتهائه'; end if;
+  select locked_until into cur from public.period_locks where store_id = p_store;
+  if cur is not null and p_until <= cur then raise exception 'هذه الفترة مقفلة مسبقاً حتى %', cur; end if;
+  perform set_config('gm.reason', coalesce(nullif(p_note, ''), 'إقفال شهر'), true);
+  insert into public.period_locks (store_id, locked_until, locked_by, locked_at, note)
+  values (p_store, p_until, (select id from public.staff where user_id = auth.uid() and store_id = p_store limit 1), now(), p_note)
+  on conflict (store_id) do update set locked_until = excluded.locked_until, locked_by = excluded.locked_by, locked_at = excluded.locked_at, note = excluded.note;
+  return p_until;
+end $$;
+
+
+--
 -- Name: gm_merge_home_prefs(jsonb); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -2556,6 +3265,63 @@ CREATE FUNCTION public.gm_party_balance(p_party uuid) RETURNS TABLE(karat intege
                                                                                                                                                                                                                                                          round(sum(case l.direction when 'out' then 1 else -1 end * coalesce(l.accounting_weight_grams, 0) * coalesce(l.fab_per_gram, 0)), 2)
                                                                                                                                                                                                                                                              from stock_voucher_lines l where l.party_id = p_party group by l.karat
                                                                                                                                                                                                                                                              $$;
+
+
+--
+-- Name: gm_period_guard(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gm_period_guard() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare
+  j_old jsonb := case when tg_op <> 'INSERT' then to_jsonb(old) end;
+  j_new jsonb := case when tg_op <> 'DELETE' then to_jsonb(new) end;
+  sid uuid; d_old date; d_new date;
+  date_key text := case tg_table_name when 'gold_loss_log' then 'happened_at' else 'created_at' end;
+  allowed text[] := case tg_table_name
+    when 'invoices' then array['amount_paid','status','einvoice_xml','einvoice_uuid','einvoice_status','audited_at','audited_by','attachment_url','bulk_photos']
+    when 'customer_debts' then array['status'] when 'customer_deposits' then array['status','refunded_at'] when 'invoice_items' then array['item_photo_url']
+    else array[]::text[] end;
+  k text; only_free boolean := true; lock_until date;
+begin
+  if auth.uid() is null then return coalesce(new, old); end if;
+  if tg_op = 'UPDATE' then
+    for k in select jsonb_object_keys(j_new) loop
+      if j_new->k is distinct from j_old->k and (not (k = any(allowed)) or (k = 'status' and 'cancelled' in (j_new->>k, j_old->>k))) then
+        only_free := false; exit;
+      end if;
+    end loop;
+    if only_free then return new; end if;
+  end if;
+  if tg_table_name = 'invoice_items' then
+    select i.store_id, (i.created_at at time zone 'Asia/Dubai')::date into sid, d_old from public.invoices i where i.id = (coalesce(j_new, j_old)->>'invoice_id')::uuid;
+    d_new := d_old;
+  else
+    sid := (coalesce(j_new, j_old)->>'store_id')::uuid;
+    d_old := (coalesce(j_old->>date_key, j_old->>'created_at')::timestamptz at time zone 'Asia/Dubai')::date;
+    d_new := (coalesce(j_new->>date_key, j_new->>'created_at', now()::text)::timestamptz at time zone 'Asia/Dubai')::date;
+  end if;
+  if sid is null then return coalesce(new, old); end if;
+  if (tg_op <> 'INSERT' and public.gm_period_locked(sid, d_old)) or (tg_op <> 'DELETE' and public.gm_period_locked(sid, d_new)) then
+    select locked_until into lock_until from public.period_locks where store_id = sid;
+    raise exception 'الفترة مقفلة% — لا يمكن إضافة أو تعديل أو حذف حركات بتاريخ فيها. للتصحيح سجّل حركة عكسية بتاريخ اليوم.', coalesce(' حتى ' || to_char(lock_until, 'YYYY-MM-DD'), '') using errcode = '42501';
+  end if;
+  return coalesce(new, old);
+end $$;
+
+
+--
+-- Name: gm_period_locked(uuid, date); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gm_period_locked(p_store uuid, p_day date) RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select p_day is not null and (exists (select 1 from public.period_locks where store_id = p_store and locked_until >= p_day) or public.gm_fiscal_closed(p_store, p_day));
+$$;
 
 
 --
@@ -2739,6 +3505,62 @@ end $$;
 
 
 --
+-- Name: gm_seed_gl_accounts(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gm_seed_gl_accounts(p_store uuid) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare r record; parent uuid;
+begin
+  for r in select * from (values
+    ('1','الأصول','asset','grp_assets',null),
+    ('1100','الصندوق النقدي','asset','cash_main','1'),
+    ('1110','البنك والفيزا والتحويلات','asset','bank','1'),
+    ('1200','ذمم الزبائن','asset','customers','1'),
+    ('1210','حسابات التجار','asset','traders','1'),
+    ('1300','مخزون الذهب (قطع وكسر وذهب بالوزن)','asset','inventory_pieces','1'),
+    ('1310','مخزون الذهب بالوزن وصناديق الكسر','asset','inventory_scrap','1'),
+    ('1320','مخزون الألماس','asset','inventory_diamonds','1'),
+    ('1330','وسيط التعديل والأطراف','asset','modification_wip','1'),
+    ('1340','مركز الذهب','asset','gold_position','1'),
+    ('1400','ضريبة القيمة المضافة — مدخلات','asset','vat_in','1'),
+    ('1900','حساب وسيط — حركات بحاجة لتصنيف','asset','suspense','1'),
+    ('2','الخصوم','liability','grp_liabilities',null),
+    ('2100','عربون الزبائن','liability','customer_deposits','2'),
+    ('2200','ضريبة القيمة المضافة — مخرجات','liability','vat_out','2'),
+    ('3','حقوق الملكية','equity','grp_equity',null),
+    ('3100','رأس المال','equity','capital','3'),
+    ('3200','الأرصدة الافتتاحية','equity','opening_balance','3'),
+    ('3300','مسحوبات المالك','equity','drawings','3'),
+    ('4','الإيرادات','revenue','grp_revenue',null),
+    ('4100','مبيعات الذهب والمجوهرات','revenue','sales','4'),
+    ('4110','مرتجعات المبيعات','revenue','sales_returns','4'),
+    ('4200','ربح شراء الكسر','revenue','scrap_gain','4'),
+    ('4300','ربح المصنعية من التجار','revenue','trader_making_gain','4'),
+    ('4400','فروقات الذهب والتسكير','revenue','gold_diff_gain','4'),
+    ('4500','خصومات مكتسبة','revenue','discount_gain','4'),
+    ('5','المصاريف','expense','grp_expenses',null),
+    ('5100','تكلفة البضاعة المباعة','expense','cogs','5'),
+    ('5200','خياس الذهب','expense','gold_loss','5'),
+    ('5300','خصومات ممنوحة','expense','discount_given','5'),
+    ('5400','الرواتب','expense','payroll','5'),
+    ('5500','تصاليح ذهب','expense','repairs_gold','5'),
+    ('5600','هدايا من المخزون','expense','gifts','5'),
+    ('5900','مصاريف عامة','expense','expenses','5')
+  ) as t(code, name, type, system_key, parent_code) loop
+    if exists (select 1 from public.gl_accounts where store_id = p_store and system_key = r.system_key) then continue; end if;
+    select id into parent from public.gl_accounts where store_id = p_store and system_key = case r.parent_code
+      when '1' then 'grp_assets' when '2' then 'grp_liabilities' when '3' then 'grp_equity'
+      when '4' then 'grp_revenue' when '5' then 'grp_expenses' end;
+    insert into public.gl_accounts (store_id, code, name, type, system_key, parent_id)
+    values (p_store, r.code, r.name, r.type, r.system_key, parent) on conflict (store_id, code) do nothing;
+  end loop;
+end $$;
+
+
+--
 -- Name: gm_seller_stamp(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -2873,6 +3695,20 @@ end $$;
 
 
 --
+-- Name: gm_store_seed_gl(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gm_store_seed_gl() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+begin
+  perform public.gm_seed_gl_accounts(new.id);
+  return new;
+end $$;
+
+
+--
 -- Name: gm_store_snapshot(uuid); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -2982,6 +3818,28 @@ CREATE FUNCTION public.gm_unallocate_customer_credit(sid uuid, cust uuid) RETURN
                                                                                                                                                                                                                                                                                                                                                    deficit := deficit - a;
                                                                                                                                                                                                                                                                                                                                                      end loop;
                                                                                                                                                                                                                                                                                                                                                      end $$;
+
+
+--
+-- Name: gm_unlock_period(uuid, date, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gm_unlock_period(p_store uuid, p_until date, p_reason text) RETURNS date
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare cur date;
+begin
+  if not public.gm_is_store_owner(p_store) then raise exception 'فتح فترة مقفلة للمالك فقط' using errcode = '42501'; end if;
+  if coalesce(btrim(p_reason), '') = '' then raise exception 'اكتب سبب فتح الفترة'; end if;
+  select locked_until into cur from public.period_locks where store_id = p_store;
+  if cur is null or (p_until is not null and p_until >= cur) then raise exception 'لا توجد فترة مقفلة لفتحها'; end if;
+  if p_until is not null and p_until <> (date_trunc('month', p_until) + interval '1 month - 1 day')::date then raise exception 'الإقفال يكون حتى آخر يوم في الشهر'; end if;
+  perform set_config('gm.reason', p_reason, true);
+  if p_until is null then delete from public.period_locks where store_id = p_store;
+  else update public.period_locks set locked_until = p_until, locked_at = now(), locked_by = (select id from public.staff where user_id = auth.uid() and store_id = p_store limit 1), note = p_reason where store_id = p_store; end if;
+  return p_until;
+end $$;
 
 
 --
@@ -3411,72 +4269,64 @@ CREATE FUNCTION public.log_audit_event() RETURNS trigger
     SET search_path TO 'public'
     AS $$
 declare
+  j_old jsonb := case when tg_op <> 'INSERT' then to_jsonb(old) end;
+  j_new jsonb := case when tg_op <> 'DELETE' then to_jsonb(new) end;
+  j jsonb := coalesce(j_new, j_old);
   store_id_val uuid;
   actor_staff_id uuid;
-  action_label text;
+  action_label text := tg_table_name || '_' || lower(tg_op);
+  verb text := case tg_op when 'INSERT' then 'إضافة ' when 'DELETE' then 'حذف ' else 'تعديل ' end;
+  label text;
   description_val text;
-  inv_type_label text;
+  amount_txt text;
+  d_old jsonb;
+  d_new jsonb;
+  k text;
 begin
-  if tg_op = 'DELETE' then
-    store_id_val := old.store_id;
-  else
-    store_id_val := new.store_id;
+  if tg_op = 'UPDATE' and j_old = j_new then return new; end if;
+  store_id_val := nullif(j->>'store_id', '')::uuid;
+  if store_id_val is null and tg_table_name = 'invoice_items' then
+    select i.store_id into store_id_val from public.invoices i where i.id = (j->>'invoice_id')::uuid;
   end if;
-
-  select id into actor_staff_id
-  from public.staff
-  where user_id = auth.uid() and store_id = store_id_val
-  limit 1;
-
-  action_label := tg_table_name || '_' || lower(tg_op);
-
+  if store_id_val is null then return coalesce(new, old); end if;
+  select id into actor_staff_id from public.staff where user_id = auth.uid() and store_id = store_id_val limit 1;
   if tg_table_name = 'invoices' then
-    inv_type_label := case coalesce(new.type, old.type)
-      when 'sale' then 'فاتورة بيع'
-      when 'sell' then 'فاتورة بيع'
-      when 'buyRetail' then 'فاتورة شراء من عميل'
-      when 'buyTrader' then 'فاتورة شراء من تاجر'
-      when 'traderPay' then 'سند دفع لتاجر'
-      else 'فاتورة'
-    end;
-    description_val := case tg_op
-      when 'INSERT' then inv_type_label || ' رقم ' || coalesce(new.invoice_number, '') || ' بقيمة ' || coalesce(new.total_amount::text, '0')
-      when 'DELETE' then 'حذف ' || inv_type_label || ' رقم ' || coalesce(old.invoice_number, '')
-      else 'تعديل ' || inv_type_label || ' رقم ' || coalesce(new.invoice_number, '') || ' بقيمة ' || coalesce(new.total_amount::text, '0')
-    end;
+    label := case j->>'type' when 'sale' then 'فاتورة بيع' when 'sell' then 'فاتورة بيع' when 'buyRetail' then 'فاتورة شراء من عميل' when 'buyTrader' then 'فاتورة شراء من تاجر' when 'traderPay' then 'سند دفع لتاجر' when 'return' then 'فاتورة مرتجع' else 'فاتورة' end;
+    description_val := verb || label || ' رقم ' || coalesce(j->>'invoice_number', '') || case when tg_op <> 'DELETE' then ' بقيمة ' || coalesce(j->>'total_amount', '0') else '' end;
   elsif tg_table_name = 'pieces' then
-    description_val := case tg_op
-      when 'INSERT' then 'إضافة قطعة بباركود ' || coalesce(new.barcode, 'بدون باركود')
-      when 'DELETE' then 'حذف قطعة بباركود ' || coalesce(old.barcode, 'بدون باركود')
-      else 'تعديل قطعة بباركود ' || coalesce(new.barcode, 'بدون باركود')
-    end;
+    description_val := verb || 'قطعة بباركود ' || coalesce(j->>'barcode', 'بدون باركود');
   elsif tg_table_name = 'customers' then
-    description_val := case tg_op
-      when 'INSERT' then 'إضافة عميل: ' || coalesce(new.name, '')
-      when 'DELETE' then 'حذف عميل: ' || coalesce(old.name, '')
-      else 'تعديل عميل: ' || coalesce(new.name, '')
-    end;
-  elsif tg_table_name = 'cash_movements' then
-    description_val := case tg_op
-      when 'INSERT' then 'حركة صندوق: ' || coalesce(new.direction, '') || ' ' || coalesce(new.amount::text, '')
-      else 'تعديل حركة صندوق'
-    end;
+    description_val := verb || 'عميل: ' || coalesce(j->>'name', '');
+  elsif tg_table_name = 'traders' then
+    description_val := verb || 'تاجر: ' || coalesce(j->>'name', '');
   else
-    description_val := action_label;
+    label := case tg_table_name when 'cash_movements' then 'حركة صندوق' when 'trader_movements' then 'حركة تاجر' when 'stock_vouchers' then 'سند بضاعة' when 'stock_voucher_lines' then 'سطر سند بضاعة' when 'expense_entries' then 'مصروف' when 'customer_deposits' then 'عربون' when 'customer_debts' then 'حركة دين عميل' when 'gold_loss_log' then 'خياس ذهب' when 'payroll_payments' then 'دفعة راتب' when 'invoice_items' then 'سطر فاتورة' when 'gold_stock_lots' then 'دفعة ذهب' when 'invoice_credit_notes' then 'إشعار دائن' when 'period_locks' then 'إقفال فترة' else tg_table_name end;
+    amount_txt := coalesce(j->>'amount', j->>'cash_amount', j->>'net_amount', j->>'total_amount', j->>'value');
+    description_val := verb || label || coalesce(' ' || nullif(j->>'voucher_no', ''), ' ' || nullif(j->>'voucher_number', ''), ' ' || nullif(j->>'deposit_number', ''), '') || coalesce(' — ' || nullif(j->>'barcode', ''), '') || coalesce(' بقيمة ' || amount_txt, '') || coalesce(' وزن ' || nullif(j->>'weight_grams', ''), '') || case when tg_table_name = 'period_locks' then ' حتى ' || coalesce(j->>'locked_until', '—') else '' end;
   end if;
-
+  if tg_op = 'UPDATE' then
+    d_old := '{}'::jsonb; d_new := '{}'::jsonb;
+    for k in select jsonb_object_keys(j_new) loop
+      if j_new->k is distinct from j_old->k then
+        d_old := d_old || jsonb_build_object(k, j_old->k);
+        d_new := d_new || jsonb_build_object(k, j_new->k);
+      end if;
+    end loop;
+  elsif tg_op = 'DELETE' then
+    d_old := j_old;
+    if tg_table_name = 'invoices' then
+      d_old := d_old || jsonb_build_object('_items', (select jsonb_agg(to_jsonb(ii)) from public.invoice_items ii where ii.invoice_id = old.id));
+    elsif tg_table_name = 'stock_vouchers' then
+      d_old := d_old || jsonb_build_object('_lines', (select jsonb_agg(to_jsonb(l)) from public.stock_voucher_lines l where l.voucher_id = old.id));
+    end if;
+  end if;
   begin
-    insert into public.audit_log (store_id, staff_id, action_type, description)
-    values (store_id_val, actor_staff_id, action_label, description_val);
-  exception when foreign_key_violation then
-    -- The parent store is being deleted in this same transaction (e.g. a
-    -- full company deletion) — nothing to log against anymore, skip.
-    null;
+    insert into public.audit_log (store_id, staff_id, action_type, description, table_name, record_id, old_data, new_data, reason)
+    values (store_id_val, actor_staff_id, action_label, description_val, tg_table_name, j->>'id', d_old, d_new, public.gm_audit_reason());
+  exception when foreign_key_violation then null;
   end;
-
   return coalesce(new, old);
-end;
-$$;
+end $$;
 
 
 --
@@ -7263,7 +8113,12 @@ CREATE TABLE public.audit_log (
     staff_id uuid,
     action_type text NOT NULL,
     description text,
-    created_at timestamp with time zone DEFAULT now()
+    created_at timestamp with time zone DEFAULT now(),
+    table_name text,
+    record_id text,
+    old_data jsonb,
+    new_data jsonb,
+    reason text
 );
 
 
@@ -7702,7 +8557,8 @@ CREATE TABLE public.diamond_stock_lots (
 CREATE TABLE public.expense_categories (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     store_id uuid,
-    name text NOT NULL
+    name text NOT NULL,
+    gl_account_id uuid
 );
 
 
@@ -7768,6 +8624,85 @@ CREATE TABLE public.gift_cost_adjust_20261006 (
     expense_entry_id uuid,
     old_amount numeric(12,2)
 );
+
+
+--
+-- Name: gl_accounts; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.gl_accounts (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    store_id uuid NOT NULL,
+    code text NOT NULL,
+    name text NOT NULL,
+    type text NOT NULL,
+    parent_id uuid,
+    system_key text,
+    is_active boolean DEFAULT true NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT gl_accounts_type_check CHECK ((type = ANY (ARRAY['asset'::text, 'liability'::text, 'equity'::text, 'revenue'::text, 'expense'::text])))
+);
+
+ALTER TABLE ONLY public.gl_accounts FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: gl_entries; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.gl_entries (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    store_id uuid NOT NULL,
+    entry_date date NOT NULL,
+    source_table text,
+    source_id uuid,
+    memo text,
+    currency text,
+    created_by uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+ALTER TABLE ONLY public.gl_entries FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: gl_lines; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.gl_lines (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    entry_id uuid NOT NULL,
+    store_id uuid NOT NULL,
+    account_id uuid NOT NULL,
+    debit numeric(18,2) DEFAULT 0 NOT NULL,
+    credit numeric(18,2) DEFAULT 0 NOT NULL,
+    gold_24k numeric(14,3) DEFAULT 0 NOT NULL,
+    party_type text,
+    party_id uuid,
+    memo text,
+    CONSTRAINT gl_lines_check CHECK (((debit = (0)::numeric) OR (credit = (0)::numeric))),
+    CONSTRAINT gl_lines_credit_check CHECK ((credit >= (0)::numeric)),
+    CONSTRAINT gl_lines_debit_check CHECK ((debit >= (0)::numeric)),
+    CONSTRAINT gl_lines_party_type_check CHECK ((party_type = ANY (ARRAY['customer'::text, 'trader'::text])))
+);
+
+ALTER TABLE ONLY public.gl_lines FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: gl_post_errors; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.gl_post_errors (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    store_id uuid,
+    source_table text NOT NULL,
+    source_id uuid NOT NULL,
+    message text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+ALTER TABLE ONLY public.gl_post_errors FORCE ROW LEVEL SECURITY;
 
 
 --
@@ -8264,6 +9199,21 @@ CREATE TABLE public.payroll_payments (
 --
 
 COMMENT ON TABLE public.payroll_payments IS 'Actual salary payment log (base + bonus - deduction = net), one row per payment run; mirrored into expense_entries + cash_movements at insert time by the app';
+
+
+--
+-- Name: period_locks; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.period_locks (
+    store_id uuid NOT NULL,
+    locked_until date NOT NULL,
+    locked_by uuid,
+    locked_at timestamp with time zone DEFAULT now() NOT NULL,
+    note text
+);
+
+ALTER TABLE ONLY public.period_locks FORCE ROW LEVEL SECURITY;
 
 
 --
@@ -8824,6 +9774,8 @@ CREATE TABLE public.stores (
     branch_code text,
     own_gold_price boolean DEFAULT false NOT NULL,
     occasions jsonb,
+    gl_start_date date DEFAULT '2027-01-01'::date NOT NULL,
+    gl_opening_done boolean DEFAULT false NOT NULL,
     CONSTRAINT invoice_print_frame_check CHECK ((invoice_print_frame = ANY (ARRAY['classic'::text, 'gold'::text, 'double'::text, 'dashed'::text, 'none'::text]))),
     CONSTRAINT invoice_print_shape_check CHECK ((invoice_print_shape = ANY (ARRAY['square'::text, 'soft'::text, 'round'::text]))),
     CONSTRAINT stores_branch_code_format CHECK (((branch_code IS NULL) OR (branch_code ~ '^[A-Z]{2,5}$'::text))),
@@ -9307,6 +10259,54 @@ ALTER TABLE ONLY public.fx_rates_daily
 
 
 --
+-- Name: gl_accounts gl_accounts_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.gl_accounts
+    ADD CONSTRAINT gl_accounts_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: gl_accounts gl_accounts_store_id_code_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.gl_accounts
+    ADD CONSTRAINT gl_accounts_store_id_code_key UNIQUE (store_id, code);
+
+
+--
+-- Name: gl_entries gl_entries_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.gl_entries
+    ADD CONSTRAINT gl_entries_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: gl_lines gl_lines_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.gl_lines
+    ADD CONSTRAINT gl_lines_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: gl_post_errors gl_post_errors_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.gl_post_errors
+    ADD CONSTRAINT gl_post_errors_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: gl_post_errors gl_post_errors_source_table_source_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.gl_post_errors
+    ADD CONSTRAINT gl_post_errors_source_table_source_id_key UNIQUE (source_table, source_id);
+
+
+--
 -- Name: gold_loss_log gold_loss_log_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -9464,6 +10464,14 @@ ALTER TABLE ONLY public.organizations
 
 ALTER TABLE ONLY public.payroll_payments
     ADD CONSTRAINT payroll_payments_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: period_locks period_locks_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.period_locks
+    ADD CONSTRAINT period_locks_pkey PRIMARY KEY (store_id);
 
 
 --
@@ -9768,6 +10776,20 @@ ALTER TABLE ONLY public.voucher_counters
 
 ALTER TABLE ONLY public.zebra_label_fields
     ADD CONSTRAINT zebra_label_fields_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: audit_log_deletes_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX audit_log_deletes_idx ON public.audit_log USING btree (store_id, created_at DESC) WHERE (action_type ~~ like_escape('%\_delete'::text, '\'::text));
+
+
+--
+-- Name: audit_log_record_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX audit_log_record_idx ON public.audit_log USING btree (table_name, record_id);
 
 
 --
@@ -10093,6 +11115,13 @@ CREATE INDEX diamond_stock_lots_trader_id_fk_idx ON public.diamond_stock_lots US
 
 
 --
+-- Name: expense_categories_gl_account_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX expense_categories_gl_account_idx ON public.expense_categories USING btree (gl_account_id);
+
+
+--
 -- Name: expense_categories_store_id_fk_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -10132,6 +11161,76 @@ CREATE INDEX expense_entries_store_id_fk_idx ON public.expense_entries USING btr
 --
 
 CREATE INDEX fiscal_year_closures_closed_by_fk_idx ON public.fiscal_year_closures USING btree (closed_by);
+
+
+--
+-- Name: gl_accounts_parent_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX gl_accounts_parent_idx ON public.gl_accounts USING btree (parent_id);
+
+
+--
+-- Name: gl_accounts_system_key_uq; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX gl_accounts_system_key_uq ON public.gl_accounts USING btree (store_id, system_key) WHERE (system_key IS NOT NULL);
+
+
+--
+-- Name: gl_entries_created_by_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX gl_entries_created_by_idx ON public.gl_entries USING btree (created_by);
+
+
+--
+-- Name: gl_entries_source_uq; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX gl_entries_source_uq ON public.gl_entries USING btree (source_table, source_id) WHERE (source_id IS NOT NULL);
+
+
+--
+-- Name: gl_entries_store_date_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX gl_entries_store_date_idx ON public.gl_entries USING btree (store_id, entry_date);
+
+
+--
+-- Name: gl_lines_account_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX gl_lines_account_idx ON public.gl_lines USING btree (account_id);
+
+
+--
+-- Name: gl_lines_entry_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX gl_lines_entry_idx ON public.gl_lines USING btree (entry_id);
+
+
+--
+-- Name: gl_lines_party_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX gl_lines_party_idx ON public.gl_lines USING btree (party_type, party_id) WHERE (party_id IS NOT NULL);
+
+
+--
+-- Name: gl_lines_store_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX gl_lines_store_idx ON public.gl_lines USING btree (store_id);
+
+
+--
+-- Name: gl_post_errors_store_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX gl_post_errors_store_idx ON public.gl_post_errors USING btree (store_id);
 
 
 --
@@ -10552,6 +11651,13 @@ CREATE INDEX payroll_payments_created_by_fk_idx ON public.payroll_payments USING
 --
 
 CREATE INDEX payroll_payments_staff_id_fk_idx ON public.payroll_payments USING btree (staff_id);
+
+
+--
+-- Name: period_locks_locked_by_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX period_locks_locked_by_idx ON public.period_locks USING btree (locked_by);
 
 
 --
@@ -11003,31 +12109,269 @@ CREATE INDEX zebra_label_fields_store_idx ON public.zebra_label_fields USING btr
 
 
 --
--- Name: cash_movements audit_cash_movements; Type: TRIGGER; Schema: public; Owner: -
+-- Name: cash_movements audit_row; Type: TRIGGER; Schema: public; Owner: -
 --
 
-CREATE TRIGGER audit_cash_movements AFTER INSERT ON public.cash_movements FOR EACH ROW EXECUTE FUNCTION public.log_audit_event();
-
-
---
--- Name: customers audit_customers; Type: TRIGGER; Schema: public; Owner: -
---
-
-CREATE TRIGGER audit_customers AFTER INSERT OR DELETE ON public.customers FOR EACH ROW EXECUTE FUNCTION public.log_audit_event();
+CREATE TRIGGER audit_row AFTER INSERT OR UPDATE ON public.cash_movements FOR EACH ROW EXECUTE FUNCTION public.log_audit_event();
 
 
 --
--- Name: invoices audit_invoices; Type: TRIGGER; Schema: public; Owner: -
+-- Name: customer_debts audit_row; Type: TRIGGER; Schema: public; Owner: -
 --
 
-CREATE TRIGGER audit_invoices AFTER INSERT OR DELETE OR UPDATE ON public.invoices FOR EACH ROW EXECUTE FUNCTION public.log_audit_event();
+CREATE TRIGGER audit_row AFTER INSERT OR UPDATE ON public.customer_debts FOR EACH ROW EXECUTE FUNCTION public.log_audit_event();
 
 
 --
--- Name: pieces audit_pieces; Type: TRIGGER; Schema: public; Owner: -
+-- Name: customer_deposits audit_row; Type: TRIGGER; Schema: public; Owner: -
 --
 
-CREATE TRIGGER audit_pieces AFTER INSERT OR DELETE OR UPDATE ON public.pieces FOR EACH ROW EXECUTE FUNCTION public.log_audit_event();
+CREATE TRIGGER audit_row AFTER INSERT OR UPDATE ON public.customer_deposits FOR EACH ROW EXECUTE FUNCTION public.log_audit_event();
+
+
+--
+-- Name: customers audit_row; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER audit_row AFTER INSERT OR UPDATE ON public.customers FOR EACH ROW EXECUTE FUNCTION public.log_audit_event();
+
+
+--
+-- Name: expense_entries audit_row; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER audit_row AFTER INSERT OR UPDATE ON public.expense_entries FOR EACH ROW EXECUTE FUNCTION public.log_audit_event();
+
+
+--
+-- Name: gl_accounts audit_row; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER audit_row AFTER INSERT OR UPDATE ON public.gl_accounts FOR EACH ROW EXECUTE FUNCTION public.log_audit_event();
+
+
+--
+-- Name: gold_loss_log audit_row; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER audit_row AFTER INSERT OR UPDATE ON public.gold_loss_log FOR EACH ROW EXECUTE FUNCTION public.log_audit_event();
+
+
+--
+-- Name: gold_stock_lots audit_row; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER audit_row AFTER INSERT OR UPDATE ON public.gold_stock_lots FOR EACH ROW EXECUTE FUNCTION public.log_audit_event();
+
+
+--
+-- Name: invoice_credit_notes audit_row; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER audit_row AFTER INSERT OR UPDATE ON public.invoice_credit_notes FOR EACH ROW EXECUTE FUNCTION public.log_audit_event();
+
+
+--
+-- Name: invoice_items audit_row; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER audit_row AFTER INSERT OR UPDATE ON public.invoice_items FOR EACH ROW EXECUTE FUNCTION public.log_audit_event();
+
+
+--
+-- Name: invoices audit_row; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER audit_row AFTER INSERT OR UPDATE ON public.invoices FOR EACH ROW EXECUTE FUNCTION public.log_audit_event();
+
+
+--
+-- Name: payroll_payments audit_row; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER audit_row AFTER INSERT OR UPDATE ON public.payroll_payments FOR EACH ROW EXECUTE FUNCTION public.log_audit_event();
+
+
+--
+-- Name: period_locks audit_row; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER audit_row AFTER INSERT OR UPDATE ON public.period_locks FOR EACH ROW EXECUTE FUNCTION public.log_audit_event();
+
+
+--
+-- Name: pieces audit_row; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER audit_row AFTER INSERT OR UPDATE ON public.pieces FOR EACH ROW EXECUTE FUNCTION public.log_audit_event();
+
+
+--
+-- Name: stock_voucher_lines audit_row; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER audit_row AFTER INSERT OR UPDATE ON public.stock_voucher_lines FOR EACH ROW EXECUTE FUNCTION public.log_audit_event();
+
+
+--
+-- Name: stock_vouchers audit_row; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER audit_row AFTER INSERT OR UPDATE ON public.stock_vouchers FOR EACH ROW EXECUTE FUNCTION public.log_audit_event();
+
+
+--
+-- Name: trader_movements audit_row; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER audit_row AFTER INSERT OR UPDATE ON public.trader_movements FOR EACH ROW EXECUTE FUNCTION public.log_audit_event();
+
+
+--
+-- Name: traders audit_row; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER audit_row AFTER INSERT OR UPDATE ON public.traders FOR EACH ROW EXECUTE FUNCTION public.log_audit_event();
+
+
+--
+-- Name: cash_movements audit_row_del; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER audit_row_del AFTER DELETE ON public.cash_movements FOR EACH ROW EXECUTE FUNCTION public.log_audit_event();
+
+
+--
+-- Name: customer_debts audit_row_del; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER audit_row_del AFTER DELETE ON public.customer_debts FOR EACH ROW EXECUTE FUNCTION public.log_audit_event();
+
+
+--
+-- Name: customer_deposits audit_row_del; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER audit_row_del AFTER DELETE ON public.customer_deposits FOR EACH ROW EXECUTE FUNCTION public.log_audit_event();
+
+
+--
+-- Name: customers audit_row_del; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER audit_row_del AFTER DELETE ON public.customers FOR EACH ROW EXECUTE FUNCTION public.log_audit_event();
+
+
+--
+-- Name: expense_entries audit_row_del; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER audit_row_del AFTER DELETE ON public.expense_entries FOR EACH ROW EXECUTE FUNCTION public.log_audit_event();
+
+
+--
+-- Name: gl_accounts audit_row_del; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER audit_row_del AFTER DELETE ON public.gl_accounts FOR EACH ROW EXECUTE FUNCTION public.log_audit_event();
+
+
+--
+-- Name: gold_loss_log audit_row_del; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER audit_row_del AFTER DELETE ON public.gold_loss_log FOR EACH ROW EXECUTE FUNCTION public.log_audit_event();
+
+
+--
+-- Name: gold_stock_lots audit_row_del; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER audit_row_del AFTER DELETE ON public.gold_stock_lots FOR EACH ROW EXECUTE FUNCTION public.log_audit_event();
+
+
+--
+-- Name: invoice_credit_notes audit_row_del; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER audit_row_del AFTER DELETE ON public.invoice_credit_notes FOR EACH ROW EXECUTE FUNCTION public.log_audit_event();
+
+
+--
+-- Name: invoice_items audit_row_del; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER audit_row_del AFTER DELETE ON public.invoice_items FOR EACH ROW EXECUTE FUNCTION public.log_audit_event();
+
+
+--
+-- Name: invoices audit_row_del; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER audit_row_del BEFORE DELETE ON public.invoices FOR EACH ROW EXECUTE FUNCTION public.log_audit_event();
+
+
+--
+-- Name: payroll_payments audit_row_del; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER audit_row_del AFTER DELETE ON public.payroll_payments FOR EACH ROW EXECUTE FUNCTION public.log_audit_event();
+
+
+--
+-- Name: period_locks audit_row_del; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER audit_row_del AFTER DELETE ON public.period_locks FOR EACH ROW EXECUTE FUNCTION public.log_audit_event();
+
+
+--
+-- Name: pieces audit_row_del; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER audit_row_del AFTER DELETE ON public.pieces FOR EACH ROW EXECUTE FUNCTION public.log_audit_event();
+
+
+--
+-- Name: stock_voucher_lines audit_row_del; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER audit_row_del AFTER DELETE ON public.stock_voucher_lines FOR EACH ROW EXECUTE FUNCTION public.log_audit_event();
+
+
+--
+-- Name: stock_vouchers audit_row_del; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER audit_row_del BEFORE DELETE ON public.stock_vouchers FOR EACH ROW EXECUTE FUNCTION public.log_audit_event();
+
+
+--
+-- Name: trader_movements audit_row_del; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER audit_row_del AFTER DELETE ON public.trader_movements FOR EACH ROW EXECUTE FUNCTION public.log_audit_event();
+
+
+--
+-- Name: traders audit_row_del; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER audit_row_del AFTER DELETE ON public.traders FOR EACH ROW EXECUTE FUNCTION public.log_audit_event();
+
+
+--
+-- Name: gl_accounts gl_accounts_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER gl_accounts_guard BEFORE UPDATE ON public.gl_accounts FOR EACH ROW EXECUTE FUNCTION public.gm_gl_account_guard();
+
+
+--
+-- Name: gl_lines gl_lines_balanced; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE CONSTRAINT TRIGGER gl_lines_balanced AFTER INSERT OR DELETE OR UPDATE ON public.gl_lines DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.gm_gl_entry_balanced();
 
 
 --
@@ -11325,6 +12669,13 @@ CREATE TRIGGER trg_staff_suspend_guard BEFORE INSERT OR UPDATE OF suspended_at, 
 
 
 --
+-- Name: stores trg_store_seed_gl; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_store_seed_gl AFTER INSERT ON public.stores FOR EACH ROW EXECUTE FUNCTION public.gm_store_seed_gl();
+
+
+--
 -- Name: stores trg_stores_currency_convert_gold; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -11378,6 +12729,167 @@ CREATE TRIGGER trg_trader_received_sync BEFORE UPDATE ON public.trader_movements
 --
 
 CREATE TRIGGER trg_trader_voucher_no BEFORE INSERT ON public.trader_movements FOR EACH ROW EXECUTE FUNCTION public.trg_trader_voucher_no();
+
+
+--
+-- Name: cash_movements zz_gl_post; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER zz_gl_post AFTER INSERT OR DELETE OR UPDATE ON public.cash_movements FOR EACH ROW EXECUTE FUNCTION public.gm_gl_on_change();
+
+
+--
+-- Name: customer_debts zz_gl_post; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER zz_gl_post AFTER INSERT OR DELETE OR UPDATE ON public.customer_debts FOR EACH ROW EXECUTE FUNCTION public.gm_gl_on_change();
+
+
+--
+-- Name: expense_entries zz_gl_post; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER zz_gl_post AFTER INSERT OR DELETE OR UPDATE ON public.expense_entries FOR EACH ROW EXECUTE FUNCTION public.gm_gl_on_change();
+
+
+--
+-- Name: gold_loss_log zz_gl_post; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER zz_gl_post AFTER INSERT OR DELETE OR UPDATE ON public.gold_loss_log FOR EACH ROW EXECUTE FUNCTION public.gm_gl_on_change();
+
+
+--
+-- Name: inventory_gifts zz_gl_post; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER zz_gl_post AFTER INSERT OR DELETE OR UPDATE ON public.inventory_gifts FOR EACH ROW EXECUTE FUNCTION public.gm_gl_on_change();
+
+
+--
+-- Name: invoice_items zz_gl_post; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER zz_gl_post AFTER INSERT OR DELETE OR UPDATE ON public.invoice_items FOR EACH ROW EXECUTE FUNCTION public.gm_gl_on_change();
+
+
+--
+-- Name: invoices zz_gl_post; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER zz_gl_post AFTER INSERT OR DELETE OR UPDATE ON public.invoices FOR EACH ROW EXECUTE FUNCTION public.gm_gl_on_change();
+
+
+--
+-- Name: repair_gold_lines zz_gl_post; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER zz_gl_post AFTER INSERT OR DELETE OR UPDATE ON public.repair_gold_lines FOR EACH ROW EXECUTE FUNCTION public.gm_gl_on_change();
+
+
+--
+-- Name: stock_voucher_lines zz_gl_post; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER zz_gl_post AFTER INSERT OR DELETE OR UPDATE ON public.stock_voucher_lines FOR EACH ROW EXECUTE FUNCTION public.gm_gl_on_change();
+
+
+--
+-- Name: trader_movements zz_gl_post; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER zz_gl_post AFTER INSERT OR DELETE OR UPDATE ON public.trader_movements FOR EACH ROW EXECUTE FUNCTION public.gm_gl_on_change();
+
+
+--
+-- Name: cash_movements zz_period_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER zz_period_guard BEFORE INSERT OR DELETE OR UPDATE ON public.cash_movements FOR EACH ROW EXECUTE FUNCTION public.gm_period_guard();
+
+
+--
+-- Name: customer_debts zz_period_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER zz_period_guard BEFORE INSERT OR DELETE OR UPDATE ON public.customer_debts FOR EACH ROW EXECUTE FUNCTION public.gm_period_guard();
+
+
+--
+-- Name: customer_deposits zz_period_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER zz_period_guard BEFORE INSERT OR DELETE OR UPDATE ON public.customer_deposits FOR EACH ROW EXECUTE FUNCTION public.gm_period_guard();
+
+
+--
+-- Name: expense_entries zz_period_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER zz_period_guard BEFORE INSERT OR DELETE OR UPDATE ON public.expense_entries FOR EACH ROW EXECUTE FUNCTION public.gm_period_guard();
+
+
+--
+-- Name: gl_entries zz_period_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER zz_period_guard BEFORE INSERT OR DELETE OR UPDATE ON public.gl_entries FOR EACH ROW EXECUTE FUNCTION public.gm_gl_period_guard();
+
+
+--
+-- Name: gold_loss_log zz_period_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER zz_period_guard BEFORE INSERT OR DELETE OR UPDATE ON public.gold_loss_log FOR EACH ROW EXECUTE FUNCTION public.gm_period_guard();
+
+
+--
+-- Name: inventory_gifts zz_period_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER zz_period_guard BEFORE INSERT OR DELETE OR UPDATE ON public.inventory_gifts FOR EACH ROW EXECUTE FUNCTION public.gm_period_guard();
+
+
+--
+-- Name: invoice_items zz_period_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER zz_period_guard BEFORE INSERT OR DELETE OR UPDATE ON public.invoice_items FOR EACH ROW EXECUTE FUNCTION public.gm_period_guard();
+
+
+--
+-- Name: invoices zz_period_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER zz_period_guard BEFORE INSERT OR DELETE OR UPDATE ON public.invoices FOR EACH ROW EXECUTE FUNCTION public.gm_period_guard();
+
+
+--
+-- Name: payroll_payments zz_period_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER zz_period_guard BEFORE INSERT OR DELETE OR UPDATE ON public.payroll_payments FOR EACH ROW EXECUTE FUNCTION public.gm_period_guard();
+
+
+--
+-- Name: stock_voucher_lines zz_period_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER zz_period_guard BEFORE INSERT OR DELETE OR UPDATE ON public.stock_voucher_lines FOR EACH ROW EXECUTE FUNCTION public.gm_period_guard();
+
+
+--
+-- Name: stock_vouchers zz_period_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER zz_period_guard BEFORE INSERT OR DELETE OR UPDATE ON public.stock_vouchers FOR EACH ROW EXECUTE FUNCTION public.gm_period_guard();
+
+
+--
+-- Name: trader_movements zz_period_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER zz_period_guard BEFORE INSERT OR DELETE OR UPDATE ON public.trader_movements FOR EACH ROW EXECUTE FUNCTION public.gm_period_guard();
 
 
 --
@@ -11725,6 +13237,14 @@ ALTER TABLE ONLY public.diamond_stock_lots
 
 
 --
+-- Name: expense_categories expense_categories_gl_account_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.expense_categories
+    ADD CONSTRAINT expense_categories_gl_account_id_fkey FOREIGN KEY (gl_account_id) REFERENCES public.gl_accounts(id) ON DELETE SET NULL;
+
+
+--
 -- Name: expense_categories expense_categories_store_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -11778,6 +13298,70 @@ ALTER TABLE ONLY public.fiscal_year_closures
 
 ALTER TABLE ONLY public.fiscal_year_closures
     ADD CONSTRAINT fiscal_year_closures_store_id_fkey FOREIGN KEY (store_id) REFERENCES public.stores(id) ON DELETE CASCADE;
+
+
+--
+-- Name: gl_accounts gl_accounts_parent_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.gl_accounts
+    ADD CONSTRAINT gl_accounts_parent_id_fkey FOREIGN KEY (parent_id) REFERENCES public.gl_accounts(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: gl_accounts gl_accounts_store_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.gl_accounts
+    ADD CONSTRAINT gl_accounts_store_id_fkey FOREIGN KEY (store_id) REFERENCES public.stores(id) ON DELETE CASCADE;
+
+
+--
+-- Name: gl_entries gl_entries_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.gl_entries
+    ADD CONSTRAINT gl_entries_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.staff(id) ON DELETE SET NULL;
+
+
+--
+-- Name: gl_entries gl_entries_store_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.gl_entries
+    ADD CONSTRAINT gl_entries_store_id_fkey FOREIGN KEY (store_id) REFERENCES public.stores(id) ON DELETE CASCADE;
+
+
+--
+-- Name: gl_lines gl_lines_account_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.gl_lines
+    ADD CONSTRAINT gl_lines_account_id_fkey FOREIGN KEY (account_id) REFERENCES public.gl_accounts(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: gl_lines gl_lines_entry_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.gl_lines
+    ADD CONSTRAINT gl_lines_entry_id_fkey FOREIGN KEY (entry_id) REFERENCES public.gl_entries(id) ON DELETE CASCADE;
+
+
+--
+-- Name: gl_lines gl_lines_store_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.gl_lines
+    ADD CONSTRAINT gl_lines_store_id_fkey FOREIGN KEY (store_id) REFERENCES public.stores(id) ON DELETE CASCADE;
+
+
+--
+-- Name: gl_post_errors gl_post_errors_store_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.gl_post_errors
+    ADD CONSTRAINT gl_post_errors_store_id_fkey FOREIGN KEY (store_id) REFERENCES public.stores(id) ON DELETE CASCADE;
 
 
 --
@@ -12186,6 +13770,22 @@ ALTER TABLE ONLY public.payroll_payments
 
 ALTER TABLE ONLY public.payroll_payments
     ADD CONSTRAINT payroll_payments_store_id_fkey FOREIGN KEY (store_id) REFERENCES public.stores(id) ON DELETE CASCADE;
+
+
+--
+-- Name: period_locks period_locks_locked_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.period_locks
+    ADD CONSTRAINT period_locks_locked_by_fkey FOREIGN KEY (locked_by) REFERENCES public.staff(id) ON DELETE SET NULL;
+
+
+--
+-- Name: period_locks period_locks_store_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.period_locks
+    ADD CONSTRAINT period_locks_store_id_fkey FOREIGN KEY (store_id) REFERENCES public.stores(id) ON DELETE CASCADE;
 
 
 --
@@ -13152,6 +14752,81 @@ CREATE POLICY gifts_select ON public.inventory_gifts FOR SELECT USING ((public.h
 
 
 --
+-- Name: gl_accounts; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.gl_accounts ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: gl_accounts gl_accounts_delete; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY gl_accounts_delete ON public.gl_accounts FOR DELETE TO authenticated USING ((public.has_permission('manage_accounts'::text, store_id) AND (system_key IS NULL) AND (NOT (EXISTS ( SELECT 1
+   FROM public.gl_lines l
+  WHERE (l.account_id = gl_accounts.id))))));
+
+
+--
+-- Name: gl_accounts gl_accounts_insert; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY gl_accounts_insert ON public.gl_accounts FOR INSERT TO authenticated WITH CHECK ((public.has_permission('manage_accounts'::text, store_id) AND (system_key IS NULL)));
+
+
+--
+-- Name: gl_accounts gl_accounts_select; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY gl_accounts_select ON public.gl_accounts FOR SELECT TO authenticated USING (public.is_store_member(store_id));
+
+
+--
+-- Name: gl_accounts gl_accounts_update; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY gl_accounts_update ON public.gl_accounts FOR UPDATE TO authenticated USING (public.has_permission('manage_accounts'::text, store_id)) WITH CHECK (public.has_permission('manage_accounts'::text, store_id));
+
+
+--
+-- Name: gl_entries; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.gl_entries ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: gl_entries gl_entries_select; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY gl_entries_select ON public.gl_entries FOR SELECT TO authenticated USING (public.has_permission('view_reports'::text, store_id));
+
+
+--
+-- Name: gl_lines; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.gl_lines ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: gl_lines gl_lines_select; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY gl_lines_select ON public.gl_lines FOR SELECT TO authenticated USING (public.has_permission('view_reports'::text, store_id));
+
+
+--
+-- Name: gl_post_errors; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.gl_post_errors ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: gl_post_errors gl_post_errors_select; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY gl_post_errors_select ON public.gl_post_errors FOR SELECT TO authenticated USING (public.has_permission('view_reports'::text, store_id));
+
+
+--
 -- Name: gold_loss_log; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -13624,6 +15299,19 @@ ALTER TABLE public.payroll_payments ENABLE ROW LEVEL SECURITY;
 --
 
 CREATE POLICY payroll_payments_rw ON public.payroll_payments USING ((public.is_store_member(store_id) AND public.has_permission('manage_payroll'::text, store_id))) WITH CHECK ((public.is_store_member(store_id) AND public.has_permission('manage_payroll'::text, store_id)));
+
+
+--
+-- Name: period_locks; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.period_locks ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: period_locks period_locks_select; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY period_locks_select ON public.period_locks FOR SELECT TO authenticated USING (public.is_store_member(store_id));
 
 
 --
@@ -14727,6 +16415,14 @@ GRANT ALL ON FUNCTION public.gm_allocate_customer_credit(sid uuid, cust uuid) TO
 
 
 --
+-- Name: FUNCTION gm_audit_reason(); Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON FUNCTION public.gm_audit_reason() TO authenticated;
+GRANT ALL ON FUNCTION public.gm_audit_reason() TO service_role;
+
+
+--
 -- Name: FUNCTION gm_backup_key_ok(k text); Type: ACL; Schema: public; Owner: -
 --
 
@@ -14820,6 +16516,176 @@ GRANT ALL ON FUNCTION public.gm_fx_save(p_day date, p_rates jsonb) TO service_ro
 
 
 --
+-- Name: FUNCTION gm_gl_acc(p_store uuid, p_key text); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gm_gl_acc(p_store uuid, p_key text) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.gm_gl_acc(p_store uuid, p_key text) TO service_role;
+
+
+--
+-- Name: FUNCTION gm_gl_account_guard(); Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON FUNCTION public.gm_gl_account_guard() TO authenticated;
+GRANT ALL ON FUNCTION public.gm_gl_account_guard() TO service_role;
+
+
+--
+-- Name: FUNCTION gm_gl_add(p_entry uuid, p_store uuid, p_key text, p_amount numeric, p_gold numeric, p_ptype text, p_pid uuid, p_memo text, p_account uuid); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gm_gl_add(p_entry uuid, p_store uuid, p_key text, p_amount numeric, p_gold numeric, p_ptype text, p_pid uuid, p_memo text, p_account uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.gm_gl_add(p_entry uuid, p_store uuid, p_key text, p_amount numeric, p_gold numeric, p_ptype text, p_pid uuid, p_memo text, p_account uuid) TO service_role;
+
+
+--
+-- Name: FUNCTION gm_gl_build_cash(p_id uuid); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gm_gl_build_cash(p_id uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.gm_gl_build_cash(p_id uuid) TO service_role;
+
+
+--
+-- Name: FUNCTION gm_gl_build_debt(p_id uuid); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gm_gl_build_debt(p_id uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.gm_gl_build_debt(p_id uuid) TO service_role;
+
+
+--
+-- Name: FUNCTION gm_gl_build_expense(p_id uuid); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gm_gl_build_expense(p_id uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.gm_gl_build_expense(p_id uuid) TO service_role;
+
+
+--
+-- Name: FUNCTION gm_gl_build_invoice(p_id uuid); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gm_gl_build_invoice(p_id uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.gm_gl_build_invoice(p_id uuid) TO service_role;
+
+
+--
+-- Name: FUNCTION gm_gl_build_loss(p_id uuid); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gm_gl_build_loss(p_id uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.gm_gl_build_loss(p_id uuid) TO service_role;
+
+
+--
+-- Name: FUNCTION gm_gl_build_opening(p_store uuid); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gm_gl_build_opening(p_store uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.gm_gl_build_opening(p_store uuid) TO service_role;
+
+
+--
+-- Name: FUNCTION gm_gl_build_svl(p_id uuid); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gm_gl_build_svl(p_id uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.gm_gl_build_svl(p_id uuid) TO service_role;
+
+
+--
+-- Name: FUNCTION gm_gl_build_tm(p_id uuid); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gm_gl_build_tm(p_id uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.gm_gl_build_tm(p_id uuid) TO service_role;
+
+
+--
+-- Name: FUNCTION gm_gl_cash_key(p_box text); Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON FUNCTION public.gm_gl_cash_key(p_box text) TO authenticated;
+GRANT ALL ON FUNCTION public.gm_gl_cash_key(p_box text) TO service_role;
+
+
+--
+-- Name: FUNCTION gm_gl_entry_balanced(); Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON FUNCTION public.gm_gl_entry_balanced() TO authenticated;
+GRANT ALL ON FUNCTION public.gm_gl_entry_balanced() TO service_role;
+
+
+--
+-- Name: FUNCTION gm_gl_finish(p_entry uuid, p_store uuid, p_gold_key text); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gm_gl_finish(p_entry uuid, p_store uuid, p_gold_key text) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.gm_gl_finish(p_entry uuid, p_store uuid, p_gold_key text) TO service_role;
+
+
+--
+-- Name: FUNCTION gm_gl_new_entry(p_store uuid, p_date date, p_table text, p_id uuid, p_memo text, p_currency text); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gm_gl_new_entry(p_store uuid, p_date date, p_table text, p_id uuid, p_memo text, p_currency text) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.gm_gl_new_entry(p_store uuid, p_date date, p_table text, p_id uuid, p_memo text, p_currency text) TO service_role;
+
+
+--
+-- Name: FUNCTION gm_gl_on_change(); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gm_gl_on_change() FROM PUBLIC;
+GRANT ALL ON FUNCTION public.gm_gl_on_change() TO service_role;
+
+
+--
+-- Name: FUNCTION gm_gl_open_due_books(); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gm_gl_open_due_books() FROM PUBLIC;
+GRANT ALL ON FUNCTION public.gm_gl_open_due_books() TO service_role;
+
+
+--
+-- Name: FUNCTION gm_gl_period_guard(); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gm_gl_period_guard() FROM PUBLIC;
+GRANT ALL ON FUNCTION public.gm_gl_period_guard() TO service_role;
+
+
+--
+-- Name: FUNCTION gm_gl_post(p_table text, p_id uuid); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gm_gl_post(p_table text, p_id uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.gm_gl_post(p_table text, p_id uuid) TO service_role;
+
+
+--
+-- Name: FUNCTION gm_gl_rebuild_opening(p_store uuid); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gm_gl_rebuild_opening(p_store uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.gm_gl_rebuild_opening(p_store uuid) TO authenticated;
+GRANT ALL ON FUNCTION public.gm_gl_rebuild_opening(p_store uuid) TO service_role;
+
+
+--
+-- Name: FUNCTION gm_gl_trial_balance(p_store uuid, p_from date, p_to date); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gm_gl_trial_balance(p_store uuid, p_from date, p_to date) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.gm_gl_trial_balance(p_store uuid, p_from date, p_to date) TO authenticated;
+GRANT ALL ON FUNCTION public.gm_gl_trial_balance(p_store uuid, p_from date, p_to date) TO service_role;
+
+
+--
 -- Name: FUNCTION gm_invoice_audit_guard(); Type: ACL; Schema: public; Owner: -
 --
 
@@ -14859,6 +16725,15 @@ GRANT ALL ON FUNCTION public.gm_invoice_items_audit_guard() TO service_role;
 REVOKE ALL ON FUNCTION public.gm_is_store_owner(p_store uuid) FROM PUBLIC;
 GRANT ALL ON FUNCTION public.gm_is_store_owner(p_store uuid) TO authenticated;
 GRANT ALL ON FUNCTION public.gm_is_store_owner(p_store uuid) TO service_role;
+
+
+--
+-- Name: FUNCTION gm_lock_period(p_store uuid, p_until date, p_note text); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gm_lock_period(p_store uuid, p_until date, p_note text) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.gm_lock_period(p_store uuid, p_until date, p_note text) TO authenticated;
+GRANT ALL ON FUNCTION public.gm_lock_period(p_store uuid, p_until date, p_note text) TO service_role;
 
 
 --
@@ -14910,6 +16785,23 @@ GRANT ALL ON FUNCTION public.gm_op_date_stamp() TO service_role;
 
 REVOKE ALL ON FUNCTION public.gm_party_balance(p_party uuid) FROM PUBLIC;
 GRANT ALL ON FUNCTION public.gm_party_balance(p_party uuid) TO service_role;
+
+
+--
+-- Name: FUNCTION gm_period_guard(); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gm_period_guard() FROM PUBLIC;
+GRANT ALL ON FUNCTION public.gm_period_guard() TO service_role;
+
+
+--
+-- Name: FUNCTION gm_period_locked(p_store uuid, p_day date); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gm_period_locked(p_store uuid, p_day date) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.gm_period_locked(p_store uuid, p_day date) TO authenticated;
+GRANT ALL ON FUNCTION public.gm_period_locked(p_store uuid, p_day date) TO service_role;
 
 
 --
@@ -14989,6 +16881,14 @@ GRANT ALL ON FUNCTION public.gm_scrap_return_unrecorded(p_store uuid, p_karat in
 
 
 --
+-- Name: FUNCTION gm_seed_gl_accounts(p_store uuid); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gm_seed_gl_accounts(p_store uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.gm_seed_gl_accounts(p_store uuid) TO service_role;
+
+
+--
 -- Name: FUNCTION gm_seller_stamp(); Type: ACL; Schema: public; Owner: -
 --
 
@@ -15024,6 +16924,14 @@ GRANT ALL ON FUNCTION public.gm_stock_in_rescrap(p_voucher uuid) TO service_role
 
 
 --
+-- Name: FUNCTION gm_store_seed_gl(); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gm_store_seed_gl() FROM PUBLIC;
+GRANT ALL ON FUNCTION public.gm_store_seed_gl() TO service_role;
+
+
+--
 -- Name: FUNCTION gm_store_snapshot(sid uuid); Type: ACL; Schema: public; Owner: -
 --
 
@@ -15054,6 +16962,15 @@ GRANT ALL ON FUNCTION public.gm_trader_voucher_prefix(p_source text, p_type text
 
 REVOKE ALL ON FUNCTION public.gm_unallocate_customer_credit(sid uuid, cust uuid) FROM PUBLIC;
 GRANT ALL ON FUNCTION public.gm_unallocate_customer_credit(sid uuid, cust uuid) TO service_role;
+
+
+--
+-- Name: FUNCTION gm_unlock_period(p_store uuid, p_until date, p_reason text); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gm_unlock_period(p_store uuid, p_until date, p_reason text) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.gm_unlock_period(p_store uuid, p_until date, p_reason text) TO authenticated;
+GRANT ALL ON FUNCTION public.gm_unlock_period(p_store uuid, p_until date, p_reason text) TO service_role;
 
 
 --
@@ -15187,7 +17104,6 @@ GRANT ALL ON FUNCTION public.join_company_by_invite(target_store_id uuid) TO ser
 --
 
 REVOKE ALL ON FUNCTION public.log_audit_event() FROM PUBLIC;
-GRANT ALL ON FUNCTION public.log_audit_event() TO authenticated;
 GRANT ALL ON FUNCTION public.log_audit_event() TO service_role;
 
 
@@ -16350,6 +18266,42 @@ GRANT ALL ON TABLE public.gift_cost_adjust_20261006 TO service_role;
 
 
 --
+-- Name: TABLE gl_accounts; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON TABLE public.gl_accounts TO anon;
+GRANT ALL ON TABLE public.gl_accounts TO authenticated;
+GRANT ALL ON TABLE public.gl_accounts TO service_role;
+
+
+--
+-- Name: TABLE gl_entries; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON TABLE public.gl_entries TO anon;
+GRANT ALL ON TABLE public.gl_entries TO authenticated;
+GRANT ALL ON TABLE public.gl_entries TO service_role;
+
+
+--
+-- Name: TABLE gl_lines; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON TABLE public.gl_lines TO anon;
+GRANT ALL ON TABLE public.gl_lines TO authenticated;
+GRANT ALL ON TABLE public.gl_lines TO service_role;
+
+
+--
+-- Name: TABLE gl_post_errors; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON TABLE public.gl_post_errors TO anon;
+GRANT ALL ON TABLE public.gl_post_errors TO authenticated;
+GRANT ALL ON TABLE public.gl_post_errors TO service_role;
+
+
+--
 -- Name: TABLE gold_loss_log; Type: ACL; Schema: public; Owner: -
 --
 
@@ -16527,6 +18479,15 @@ GRANT ALL ON TABLE public.organizations TO service_role;
 GRANT ALL ON TABLE public.payroll_payments TO anon;
 GRANT ALL ON TABLE public.payroll_payments TO authenticated;
 GRANT ALL ON TABLE public.payroll_payments TO service_role;
+
+
+--
+-- Name: TABLE period_locks; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON TABLE public.period_locks TO anon;
+GRANT ALL ON TABLE public.period_locks TO authenticated;
+GRANT ALL ON TABLE public.period_locks TO service_role;
 
 
 --
@@ -16870,5 +18831,5 @@ ALTER DEFAULT PRIVILEGES FOR ROLE supabase_admin IN SCHEMA public GRANT ALL ON T
 -- PostgreSQL database dump complete
 --
 
-\unrestrict DRzGeAxf5gjHqvX8z3JmPcYA7UQM6nnYSdcLpJOcrJK1d7Gs3v6kFLNj5yJBe5Z
+\unrestrict tBZzI9bpB5SgPqFzjksN4oPTYQeKHCykPJlZvoK8gVxIFErbTgeciBoCqivISPL
 
