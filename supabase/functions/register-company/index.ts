@@ -101,13 +101,15 @@ Deno.serve(async (req: Request) => {
     const admin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY);
 
     // rate limit
+    const CREATED = '__created__';
     const ip = (req.headers.get('cf-connecting-ip') || req.headers.get('x-real-ip') ||
       (req.headers.get('x-forwarded-for') || 'unknown').split(',')[0]).trim().slice(0, 64);
     const hourAgo = new Date(Date.now() - 3600_000).toISOString();
     const dayAgo = new Date(Date.now() - 86400_000).toISOString();
     const [{ count: ipCount }, { count: dayCount }] = await Promise.all([
       admin.from('company_register_attempts').select('id', { count: 'exact', head: true }).eq('caller_ip', ip).gte('attempted_at', hourAgo),
-      admin.from('company_register_attempts').select('id', { count: 'exact', head: true }).gte('attempted_at', dayAgo),
+      // the daily cap counts companies actually created, so refused requests cannot use it up
+      admin.from('company_register_attempts').select('id', { count: 'exact', head: true }).eq('caller_ip', CREATED).gte('attempted_at', dayAgo),
     ]);
     if ((ipCount ?? 0) >= PER_IP_PER_HOUR || (dayCount ?? 0) >= TOTAL_PER_DAY) {
       return json({ error: 'تم تجاوز عدد محاولات التسجيل المسموح. حاول مرة أخرى بعد ساعة.' }, 429);
@@ -128,6 +130,7 @@ Deno.serve(async (req: Request) => {
     const { data: newUser, error: createErr } = await admin.auth.admin.createUser({ email, password: tempPassword, email_confirm: true });
     if (createErr || !newUser) { console.error('createUser', createErr); return json({ error: GENERIC }, 400); }
     const userId = newUser.user.id;
+    await admin.from('company_register_attempts').insert({ caller_ip: CREATED });
 
     // email first: if it cannot be delivered, undo the account so the address stays free
     try {

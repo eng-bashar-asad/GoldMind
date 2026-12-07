@@ -74,20 +74,32 @@ async function candidateModels(key: string): Promise<string[]> {
   return cachedModels;
 }
 
-async function signedInUser(req: Request): Promise<boolean> {
+// Signed-in, finished the emailed-code step, and an active (not suspended) staff member of a company.
+// The caller's own token is used, so RLS shows them only their own staff rows.
+async function activeStaff(req: Request): Promise<boolean> {
   const auth = req.headers.get("Authorization") || "";
   const url = Deno.env.get("SUPABASE_URL"), anon = Deno.env.get("SUPABASE_ANON_KEY");
   if (!auth.startsWith("Bearer ") || !url || !anon) return false;
-  const r = await fetch(url + "/auth/v1/user", { headers: { Authorization: auth, apikey: anon } });
-  return r.ok;
+  const h = { Authorization: auth, apikey: anon, "Content-Type": "application/json" };
+  const ok = await fetch(url + "/rest/v1/rpc/gm_session_ok", { method: "POST", headers: h, body: "{}" });
+  if (!ok.ok || (await ok.json()) !== true) return false;
+  const me = await fetch(url + "/auth/v1/user", { headers: h });
+  if (!me.ok) return false;
+  const uid = (await me.json())?.id;
+  if (!uid) return false;
+  const r = await fetch(url + "/rest/v1/staff?select=id&suspended_at=is.null&limit=1&user_id=eq." + encodeURIComponent(uid), { headers: h });
+  return r.ok && ((await r.json()) as unknown[]).length > 0;
 }
+
+const MAX_IMAGE_CHARS = 6_000_000; // base64 of a ~4.5 MB photo; the app sends a shrunk JPEG
+const IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
 
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   try {
     const body = await req.json();
-    // signed-in users only, the health check too (it spends the Gemini quota)
-    if (!(await signedInUser(req))) return json({ error: "NOT_SIGNED_IN" }, 401);
+    // company staff only, the health check too (it spends the Gemini quota)
+    if (!(await activeStaff(req))) return json({ error: "NOT_SIGNED_IN" }, 401);
     // Health check (no image, fixed one-word prompt): which model answers. Lets us see quickly that the
     // key and model still work after Google renames models.
     if (body && body.selftest === true) {
@@ -107,6 +119,8 @@ Deno.serve(async (req: Request) => {
     }
     const { image_base64, mime_type } = body || {};
     if (!image_base64 || typeof image_base64 !== "string") return json({ error: "MISSING_IMAGE" }, 400);
+    if (image_base64.length > MAX_IMAGE_CHARS) return json({ error: "IMAGE_TOO_LARGE" }, 413);
+    if (mime_type && !IMAGE_TYPES.includes(String(mime_type))) return json({ error: "UNSUPPORTED_TYPE" }, 400);
     const key = Deno.env.get("GEMINI_API_KEY");
     if (!key) return json({ error: "SERVER_NOT_CONFIGURED" }, 500);
 
