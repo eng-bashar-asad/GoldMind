@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict tBZzI9bpB5SgPqFzjksN4oPTYQeKHCykPJlZvoK8gVxIFErbTgeciBoCqivISPL
+\restrict 1aShLEiUTvRBqjIZ1EqWSBhv7V1DSbv4PpCnD1HUOQhLlvyr0IUfEbunGdpQixw
 
 
 SET statement_timeout = 0;
@@ -9776,6 +9776,7 @@ CREATE TABLE public.stores (
     occasions jsonb,
     gl_start_date date DEFAULT '2027-01-01'::date NOT NULL,
     gl_opening_done boolean DEFAULT false NOT NULL,
+    birthday_alerts_enabled boolean DEFAULT false NOT NULL,
     CONSTRAINT invoice_print_frame_check CHECK ((invoice_print_frame = ANY (ARRAY['classic'::text, 'gold'::text, 'double'::text, 'dashed'::text, 'none'::text]))),
     CONSTRAINT invoice_print_shape_check CHECK ((invoice_print_shape = ANY (ARRAY['square'::text, 'soft'::text, 'round'::text]))),
     CONSTRAINT stores_branch_code_format CHECK (((branch_code IS NULL) OR (branch_code ~ '^[A-Z]{2,5}$'::text))),
@@ -18831,5 +18832,5 @@ ALTER DEFAULT PRIVILEGES FOR ROLE supabase_admin IN SCHEMA public GRANT ALL ON T
 -- PostgreSQL database dump complete
 --
 
-\unrestrict tBZzI9bpB5SgPqFzjksN4oPTYQeKHCykPJlZvoK8gVxIFErbTgeciBoCqivISPL
+\unrestrict 1aShLEiUTvRBqjIZ1EqWSBhv7V1DSbv4PpCnD1HUOQhLlvyr0IUfEbunGdpQixw
 
