@@ -61,10 +61,16 @@ Deno.serve(async (req: Request) => {
     if (!authorized) {
       const { data: staffRow } = await admin.from("staff")
         .select("role, permissions")
-        .eq("user_id", callerId).eq("store_id", store_id).maybeSingle();
+        .eq("user_id", callerId).eq("store_id", store_id).is("suspended_at", null).maybeSingle();
       authorized = !!staffRow && (staffRow.role === "owner" || staffRow.permissions?.manage_staff === true);
     }
     if (!authorized) return json({ error: "NOT_AUTHORIZED" }, 403);
+    // Only mail an address that this company really invited (no open mail relay).
+    if (!isAdminRow) {
+      const { data: inv } = await admin.from("store_invites").select("id")
+        .eq("store_id", store_id).eq("status", "pending").ilike("email", String(invite_email).replace(/[%_\\]/g, "\\$&")).limit(1);
+      if (!inv?.length) return json({ error: "NO_PENDING_INVITE" }, 400);
+    }
 
     const { data: store } = await admin.from("stores").select("name").eq("id", store_id).maybeSingle();
     const companyName = store?.name || "شركتك";

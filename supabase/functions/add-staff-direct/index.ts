@@ -54,7 +54,7 @@ function usernameBaseFromEmail(email: string) {
 // person in another company (owner / manage_staff there): e.g. one owner with several companies.
 // Nothing about the account changes (no password, no username): the person signs in as before.
 async function linkIfManagedElsewhere(admin: any, callerId: string, userId: string, store_id: string) {
-  const { data: mine } = await admin.from('staff').select('store_id, role, permissions').eq('user_id', callerId);
+  const { data: mine } = await admin.from('staff').select('store_id, role, permissions').eq('user_id', callerId).is('suspended_at', null);
   const managed = (mine || []).filter((r: any) => r.store_id !== store_id && (r.role === 'owner' || r.permissions?.manage_staff === true)).map((r: any) => r.store_id);
   if (!managed.length) return false;
   const { data: his } = await admin.from('staff').select('id').eq('user_id', userId).in('store_id', managed).limit(1);
@@ -107,16 +107,25 @@ serve(async (req) => {
 
     const { data: callerStaff } = await admin
       .from('staff').select('role, permissions')
-      .eq('user_id', callerUser.id).eq('store_id', store_id).maybeSingle();
+      .eq('user_id', callerUser.id).eq('store_id', store_id).is('suspended_at', null).maybeSingle();
     const canManageStaff = callerStaff?.role === 'owner' || callerStaff?.permissions?.manage_staff === true;
     if (!canManageStaff) return json({ error: 'ليس لديك صلاحية إضافة موظفين' }, 403);
 
     // Creating the login of a staff member added earlier without one (kept by name, e.g. as a seller):
     // the same staff row gets the account, so everything already recorded in his name stays his.
+    let keptPerms: Record<string, unknown> = {};
     if (staff_id) {
-      const { data: target } = await admin.from('staff').select('id, user_id').eq('id', staff_id).eq('store_id', store_id).maybeSingle();
+      const { data: target } = await admin.from('staff').select('id, user_id, role, permissions').eq('id', staff_id).eq('store_id', store_id).maybeSingle();
       if (!target) return json({ error: 'الموظف غير موجود في هذا المتجر' }, 400);
       if (target.user_id) return json({ error: 'هذا الموظف لديه حساب دخول مسبقاً' }, 400);
+      if (target.role === 'owner' && callerStaff?.role !== 'owner') return json({ error: 'لا يمكن تعديل حساب المالك' }, 403);
+      keptPerms = target.permissions || {};
+    }
+    // Same rule as the database guard (gm_staff_guard): a non-owner grants only what they hold.
+    if (callerStaff?.role !== 'owner') {
+      const extra = Object.keys(permissions || {}).filter((k) => permissions[k] === true
+        && callerStaff?.permissions?.[k] !== true && keptPerms[k] !== true);
+      if (extra.length) return json({ error: 'لا يمكنك منح صلاحية لا تملكها (' + extra.join('، ') + ')' }, 403);
     }
 
     // Username: as given (must be free), or derived from the email and made unique.
