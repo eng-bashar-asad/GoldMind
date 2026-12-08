@@ -101,7 +101,9 @@
     .cr-chip { white-space: normal; max-width: 100%; margin-inline-start: 0; }
     .cr-tbl .c-amt { grid-column: 3; grid-row: 1; text-align: left; }
     .cr-tbl .c-amt:empty { display: none; }
-    .cr-tbl .c-bal { grid-column: 3; grid-row: 2; text-align: left; font-size: 12px; color: var(--gm-on-surface-variant, #6B6150); }
+    /* below 1024px (phone, or the Windows app at half a screen) both amount cells share one spot; the empty one hides.
+       The balance stays dark enough to read (بشار 2026-12-08). */
+    .cr-tbl .c-bal { grid-column: 3; grid-row: 2; text-align: left; font-size: 12.5px; font-weight: 600; color: var(--gm-on-surface, #1C1A16); opacity: .78; }
     .cr-tbl .cr-acts { grid-column: 2; grid-row: 2; justify-self: start; }
     .cr-tbl .c-amt, .cr-tbl .c-bal { width: auto; }
     .cr-tbl tr.lk td:first-child { box-shadow: none; }
@@ -258,7 +260,7 @@ function crRender() {
         <td><div class="font-semibold">${esc(e.operation_type)}${chip}</div>${gmCashNote(e) ? `<div class="text-[11.5px] mut">${esc(gmCashNote(e))}</div>` : ''}</td>
         <td class="c-src"><span class="cr-src">${crSource(e)}</span></td>
         <td class="c-n c-amt">${e.direction === 'in' ? money : ''}</td>
-        <td class="c-n c-amt hidden lg:table-cell">${e.direction === 'out' ? money : ''}</td>
+        <td class="c-n c-amt">${e.direction === 'out' ? money : ''}</td>
         <td class="c-n c-bal n">${fmt(e._bal)}${curTag(e.currency)}</td>
         <td class="cr-acts" onclick="event.stopPropagation()"><button type="button" class="cr-ib" onclick="crOpen('${e.id}')" aria-label="فتح الحركة في يومها" title="فتح في يومها"><span class="material-symbols-outlined ms">open_in_new</span></button>
           <button type="button" class="cr-ib" onclick="crOpenLink('${e.id}')" aria-label="ربط الحركة" title="ربط"><span class="material-symbols-outlined ms">link</span></button></td>
