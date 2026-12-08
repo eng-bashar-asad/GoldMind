@@ -9,7 +9,7 @@ if (!history.state) {
 // Count-up headline numbers on every page (gm-countup.js, بشار 2026-12-08).
 (function () {
   if (document.querySelector('script[src*="gm-countup.js"]')) return;
-  var sc = document.createElement('script'); sc.src = 'gm-countup.js?v=1'; sc.defer = true;
+  var sc = document.createElement('script'); sc.src = 'gm-countup.js?v=2'; sc.defer = true;
   (document.head || document.documentElement).appendChild(sc);
 })();
 

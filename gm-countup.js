@@ -88,26 +88,48 @@
     waiting.add(el); io.observe(el);                     // further down: wait until it scrolls into view
   }
 
-  function scan(root) {
-    if (!root || root.nodeType !== 1) return;
-    if (!root.childElementCount) { consider(root); return; }
+  // Long lists (a trader's movements, a report) are not headline numbers: a batch looks at no more than
+  // CAP number-only elements, so re-rendering a big list stays as fast as without this file (بشار 2026-12-08).
+  var CAP = 40;
+  function scan(root, budget) {
+    if (!root || root.nodeType !== 1) return budget;
+    if (!root.childElementCount) { if (budget > 0 && isNum(root)) { budget--; consider(root); } return budget; }
+    if (root.closest('table')) return budget;
     var all = root.getElementsByTagName('*');
-    for (var i = 0; i < all.length; i++) if (!all[i].childElementCount) consider(all[i]);
+    for (var i = 0; i < all.length && budget > 0; i++) {
+      var el = all[i];
+      if (!el.childElementCount && isNum(el)) { budget--; consider(el); }
+    }
+    return budget;
   }
+  function isNum(el) { var t = el.textContent; return t.length <= 30 && /\d/.test(t) && NUM.test(t.trim()); }
 
   // runs right after the page's own change, before the next paint, so the final number never flashes first
   new MutationObserver(function (muts) {
-    var seen = new Set();
-    for (var i = 0; i < muts.length; i++) {
-      var el = muts[i].target.nodeType === 1 ? muts[i].target : muts[i].target.parentElement;
-      if (!el || seen.has(el) || !el.isConnected) continue;
-      seen.add(el);
-      if (wrote.get(el) === el.textContent) continue;   // our own animation frame
-      running.delete(el);                               // the page wrote a new value
-      scan(el);
+    var seen = new Set(), budget = CAP;
+    for (var i = 0; i < muts.length && budget > 0; i++) {
+      var m = muts[i];
+      if (m.type === 'childList') {                       // only what was added, not the whole container
+        for (var j = 0; j < m.addedNodes.length && budget > 0; j++) {
+          var n = m.addedNodes[j];
+          if (n.nodeType === 3) n = n.parentElement;
+          if (!n || n.nodeType !== 1 || seen.has(n) || !n.isConnected) continue;
+          seen.add(n);
+          if (wrote.get(n) === n.textContent) continue;    // our own animation frame
+          running.delete(n);
+          budget = scan(n, budget);
+        }
+      } else {
+        var el = m.target.parentElement;
+        if (!el || seen.has(el) || !el.isConnected) continue;
+        seen.add(el);
+        if (wrote.get(el) === el.textContent) continue;
+        running.delete(el);
+        budget = scan(el, budget);
+      }
     }
   }).observe(document.documentElement, { childList: true, subtree: true, characterData: true });
 
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function () { scan(document.body); });
-  else scan(document.body);
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function () { scan(document.body, CAP); });
+  else scan(document.body, CAP);
 })();
