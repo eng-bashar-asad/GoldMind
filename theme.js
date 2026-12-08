@@ -501,6 +501,16 @@ const GOLDMIND_THEMES = {
     base: 'black-marble',
     vars: null // filled from black-marble below
   },
+  'navy-gold': {
+    // «الكحلي الذهبي» (بشار 2026-12-08, like dubaicityofgold.com): deep navy canvas, navy cards with a thin blue-grey
+    // edge, gold for titles and what matters. Built on the black-marble dark rules (base), its own colour layer on top.
+    label: 'الكحلي الذهبي',
+    swatch: ['#0B1730', '#E2B84A', '#13234A'],
+    lightCanvas: false,
+    shimmer: true,
+    base: 'black-marble',
+    vars: null // filled from black-marble below
+  },
   'beige-marble': {
     // «الرخام البيج» (بشار 2026-11-16): warm beige marble with taupe and gold veins (theme-beige-marble.jpg),
     // cream cards in a thin gold frame (darker sand canvas since 2026-11-16 so it is clearly apart from the default), espresso words, gold accents. A light theme like the default.
@@ -532,6 +542,16 @@ GOLDMIND_THEMES['glass-dark'].vars = Object.assign({}, GOLDMIND_THEMES['black-ma
   // the see-through look comes from the glass rules on cards
   '--gm-surface-lowest': '#0E1322', '--gm-surface-low': '#151B2C', '--gm-surface-container-low': '#151B2C',
   '--gm-outline-variant': '#2A3248', '--gm-primary': '#141A2B'
+});
+
+GOLDMIND_THEMES['navy-gold'].vars = Object.assign({}, GOLDMIND_THEMES['black-marble'].vars, {
+  '--gm-bg': '#0B1730', '--gm-bg-elevated': '#0B1730', '--gm-background': '#0B1730',
+  '--gm-surface-lowest': '#13234A', '--gm-surface-low': '#182B55', '--gm-surface-container-low': '#182B55',
+  '--gm-outline-variant': '#2C3D63', '--gm-primary': '#13234A', '--gm-on-primary': '#F2D27A',
+  '--gm-accent': '#E2B84A', '--gm-secondary': '#E2B84A', '--gm-on-surface': '#E9E4D6', '--gm-on-surface-variant': '#9FB0CF',
+  '--gm-outline': '#7C8DB0',
+  '--gm-shimmer-grad': 'linear-gradient(120deg, #0B1730 0%, #8A6A22 30%, #E2B84A 46%, #F8E7A6 52%, #E2B84A 58%, #8A6A22 75%, #0B1730 100%)',
+  '--gm-avatar-grad': 'linear-gradient(180deg, #F6DE8E 0%, #E2B84A 48%, #C8952B 100%)'
 });
 
 // «الرخام الأسود»: black marble canvas, charcoal cards with a thin gold frame, gold titles, dark fields.
@@ -700,6 +720,64 @@ GOLDMIND_THEMES['glass-dark'].vars = Object.assign({}, GOLDMIND_THEMES['black-ma
   ].join('\n');
   var st = document.createElement('style');
   st.id = 'gm-theme-glass-dark';
+  st.textContent = css;
+  (document.head || document.documentElement).appendChild(st);
+})();
+
+// «الكحلي الذهبي»: the black-marble dark rules stay underneath; this layer swaps marble and charcoal for navy.
+(function () {
+  var N = 'html[data-gm-theme="black-marble"][data-gm-variant="navy-gold"]';
+  var NN = N + ':not(.gm-x)';
+  var CARD = '#13234A', EDGE = '#2C3D63', BAR = '#0E1C3B', GOLD = '#E2B84A';
+  var CARDS = ':is(.rounded-lg,.rounded-xl,.rounded-2xl,.rounded-3xl):is(.bg-surface-container-lowest,.bg-white):not(input):not(select):not(textarea)';
+  var BIG = ':is(.gm-mcard,.gm-card,.gm-hero,.dsk-stat,.gm-wk-card,.dsk-action,.gmc-block,.gold-glass,.glass,.summary-card,.cu-tile,.ld-op,.gm-piece,.dsk-panel)';
+  var css = [
+    '@media screen{',
+    N + ' body{background-color:#0B1730!important;background-image:radial-gradient(1000px 600px at 90% -10%,rgba(226,184,74,.12),transparent 60%),linear-gradient(180deg,#0B1730 0%,#0A1428 100%)!important;background-size:auto!important;background-attachment:fixed!important;background-repeat:no-repeat!important}',
+    N + ' #gmGlassBg{display:none!important}',
+    NN + ' ' + CARDS + ',' + NN + ' ' + BIG + ':not(.gm-goldbar){background:' + CARD + '!important;background-image:none!important;border:1px solid ' + EDGE + '!important;box-shadow:0 14px 30px -20px rgba(0,0,0,.8)!important}',
+    NN + ' ' + BIG + ':not(.gm-goldbar):hover{border-color:rgba(226,184,74,.5)!important}',
+    N + ' :is(.bg-surface-container-low,.bg-gray-50,.bg-gray-100,.bg-slate-50,.bg-stone-50,.bg-neutral-50){background-color:#182B55!important}',
+    N + ' :is(.bg-gray-200,.bg-slate-100,.bg-stone-100){background-color:#20356A!important}',
+    N + ' header:is(.bg-surface-container-lowest,.bg-surface,.bg-background,.bg-white),' + N + ' #gmNav,' + N + ' #gmNav.gn-light,' + N + ' nav.gm-bottom-tabs{background:' + BAR + '!important;border-color:' + EDGE + '!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important}',
+    N + ' :is(.border-gray-100,.border-gray-200,.border-gray-300,.border-slate-200,.border-outline-variant,.divide-gray-100>*,.divide-gray-200>*,.divide-outline-variant>*){border-color:' + EDGE + '!important}',
+    N + ' :is(thead,th){background-color:#182B55!important}',
+    N + ' :is(table.ld-st,table.ld-t){background:' + CARD + '!important;border-color:' + EDGE + '!important}',
+    N + ' :is(table.ld-st,table.ld-t) td{border-color:#22335A!important}',
+    N + ' :is(input,select,textarea):not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]){background-color:#0F1D3D!important;border-color:#33466F!important}',
+    N + ' select option{background:#0F1D3D}',
+    N + ' :is(.bg-white\\/95,.bg-white\\/90,.bg-white\\/80){background-color:rgba(14,28,59,.94)!important}',
+    N + ' .stmt-sheet:not(.gm-pdf){background:' + CARD + '!important;border-color:' + EDGE + '!important}',
+    N + ' .text-primary{color:' + GOLD + '!important}',
+    N + ' :is(.dsk-search,.dsk-icon-btn){background:' + CARD + '!important;border-color:' + EDGE + '!important;color:#9FB0CF!important}',
+    '}',
+    '@media print{' + N + ' body{background:#fff!important}}'
+  ].join('\n');
+  var st = document.createElement('style');
+  st.id = 'gm-theme-navy-gold';
+  st.textContent = css;
+  (document.head || document.documentElement).appendChild(st);
+})();
+
+// The gold bar (بشار 2026-12-08, like dubaicityofgold.com), in every theme: a polished gold block for the one thing
+// that matters most on a screen (gold price, the main balance, the main action). .gm-goldline is its thin frame.
+(function () {
+  // :not(#gm-x) adds id weight: some theme rules list an id inside :is(…), which makes the whole rule id-strong
+  var X = 'html[data-gm-theme][data-gm-theme]:not(.gm-x):not(#gm-x)', INK = '#2A1C05';
+  var css = [
+    '@media screen{',
+    X + ' .gm-goldbar.gm-goldbar{background:linear-gradient(180deg,#F6DE8E 0%,#E2B84A 48%,#C8952B 100%)!important;border:1px solid #F8E7A6!important;color:' + INK + '!important;box-shadow:0 10px 22px -12px rgba(120,80,10,.65),inset 0 1px 0 rgba(255,255,255,.55)!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important}',
+    X + ' .gm-goldbar.gm-goldbar :is(.text-on-surface-variant,.text-outline,.text-on-surface,.text-primary,.text-on-primary,.dsk-stat-label,.dsk-stat-trend,.dsk-stat-value,.dsk-stat-ic,.dsk-gt-live,.dsk-gt-karat,.dsk-gt-unit,.dsk-gt-sep,.gm-goldink,.material-symbols-outlined){color:' + INK + '!important;-webkit-text-fill-color:' + INK + '!important;background-image:none}',
+    X + ' .gm-goldbar.gm-goldbar .text-success{color:#14532D!important;-webkit-text-fill-color:#14532D!important}',
+    X + ' .gm-goldbar.gm-goldbar .text-error{color:#7F1D1D!important;-webkit-text-fill-color:#7F1D1D!important}',
+    X + ' .gm-goldbar.gm-goldbar .dsk-stat-ic{background:rgba(255,255,255,.28)!important}',
+    X + ' .gm-goldbar.gm-goldbar .border-outline-variant{border-color:rgba(90,60,5,.25)!important}',
+    X + ' .gm-goldline.gm-goldline{border:1.5px solid #E2B84A!important}',
+    '}',
+    '@media print{' + X + ' .gm-goldbar{background:#fff!important;box-shadow:none!important;border:1px solid #999!important}}'
+  ].join('\n');
+  var st = document.createElement('style');
+  st.id = 'gm-goldbar';
   st.textContent = css;
   (document.head || document.documentElement).appendChild(st);
 })();

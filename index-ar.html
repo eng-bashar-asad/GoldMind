@@ -718,7 +718,7 @@
 .gm-hero-row{display:flex;justify-content:space-between;align-items:flex-end;gap:12px}
 .gm-hero-slot{min-width:0;flex:1}
 .gm-metric-label{display:block;font-size:12px;opacity:.75;margin-bottom:2px}
-.gm-hero-slot .gm-metric-value{font-size:30px!important;line-height:1.15!important;font-weight:700;color:#FFFDF8!important}
+.gm-hero-slot .gm-metric-value{font-size:30px!important;line-height:1.15!important;font-weight:700;color:#F2D27A!important}
 .gm-hero-slot .gm-metric-sub{color:#CDBF9F!important}
 .gm-mcard .gm-metric-value{font-size:20px!important;line-height:1.3!important;font-weight:700;color:#1F1A12!important}
 .gm-mcard .gm-metric-sub{color:#6B6150!important}
@@ -1001,7 +1001,7 @@ body.gm-drawer-open main.gm-pushable{transform:translateX(-46px) scale(.92);filt
           <span class="material-symbols-outlined dsk-ic">search</span>بحث عن فاتورة، عميل، أو شاشة... <kbd style="margin-inline-start:auto;font-size:11px;border:1px solid var(--dsk-line-soft);border-radius:5px;padding:1px 5px;font-family:inherit" dir="ltr">Ctrl K</kbd>
         </button>
         <div class="dsk-topbar-spacer"></div>
-        <button type="button" id="dskGoldTick" class="dsk-gold-tick hidden" onclick="gmOpenKaratPicker()" title="سعر الذهب اللحظي — يتحدّث تلقائيًا">
+        <button type="button" id="dskGoldTick" class="dsk-gold-tick gm-goldbar hidden" onclick="gmOpenKaratPicker()" title="سعر الذهب اللحظي — يتحدّث تلقائيًا">
           <span class="dsk-gt-live"><span class="dsk-gt-live-dot"></span>سعر الذهب</span>
           <span class="dsk-gt-sep">·</span>
           <span class="dsk-gt-karat" id="dskHallmarkKaratLabel">عيار 21</span>
@@ -1031,7 +1031,7 @@ body.gm-drawer-open main.gm-pushable{transform:translateX(-46px) scale(.92);filt
       </div>
       <div class="gm-top-row"><!-- the 4 figures + the 7-day chart side by side (بشار 2026-11-23) -->
       <div class="dsk-stat-strip">
-        <div class="dsk-stat dsk-stat-dark">
+        <div class="dsk-stat dsk-stat-dark gm-goldbar">
           <div class="dsk-stat-head"><span class="material-symbols-outlined dsk-stat-ic">account_balance_wallet</span><span class="dsk-stat-label">نقد الصندوق الآن</span></div>
           <div class="dsk-stat-value" id="dskDailyCashboxBalanceEl" style="visibility:hidden;">0.00</div>
           <div class="dsk-stat-trend flat hidden" id="dskDailyCashboxOtherCurrenciesEl"></div>
@@ -1484,6 +1484,19 @@ body.gm-drawer-open main.gm-pushable{transform:translateX(-46px) scale(.92);filt
 </button>
 </div>
 </section>
+<!-- Gold price strip (بشار 2026-12-08, like dubaicityofgold.com): the shop's 24K price in the gold bar, 21K and 18K under it.
+     Filled by loadPrices() below from the shop's own prices; hidden until a price exists. -->
+<section class="mb-4 lg:hidden hidden" id="gmGoldStrip" aria-label="سعر الذهب اليوم">
+<button type="button" onclick="typeof gmOpenKaratPicker === 'function' && gmOpenKaratPicker()" class="gm-goldbar w-full rounded-2xl px-4 py-3 flex items-center justify-between" style="min-height:60px">
+<span class="rounded-lg px-2.5 py-1 text-[15px] font-bold" style="border:1px solid rgba(110,70,5,.35);background:rgba(255,255,255,.2);font-family:'Times New Roman',serif">24K</span>
+<span class="text-[12px] font-semibold gm-goldink">سعر الذهب اليوم</span>
+<span style="font-family:'Times New Roman',serif;direction:ltr;unicode-bidi:isolate"><span class="text-[12px] font-bold gm-goldink" id="gmGsUnit"></span> <b class="text-[28px] gm-goldink" id="gmGs24">—</b></span>
+</button>
+<div class="grid grid-cols-2 gap-2 mt-2">
+<div class="gm-goldline rounded-xl px-3 py-2 flex items-center justify-between bg-surface-container-lowest"><span class="text-[13px] font-bold" style="color:#9C7A2B;font-family:'Times New Roman',serif">21K</span><b class="text-[19px] text-on-surface" style="font-family:'Times New Roman',serif" id="gmGs21">—</b></div>
+<div class="gm-goldline rounded-xl px-3 py-2 flex items-center justify-between bg-surface-container-lowest"><span class="text-[13px] font-bold" style="color:#9C7A2B;font-family:'Times New Roman',serif">18K</span><b class="text-[19px] text-on-surface" style="font-family:'Times New Roman',serif" id="gmGs18">—</b></div>
+</div>
+</section>
 <!-- Today: one big card (sales OR cash -- each staff member picks), and a
      small card that always shows the OTHER number. The metric blocks keep
      their original ids (filled by the data code below); gmHomeHero just
@@ -1558,7 +1571,7 @@ body.gm-drawer-open main.gm-pushable{transform:translateX(-46px) scale(.92);filt
   // shortcuts: each one had both a promoted tile up top AND its original
   // tile further down the same grid, showing twice.
   var MOBILE_CATALOG = [
-    { id: 'newSale', icon: 'add_shopping_cart', label: 'مبيعات جديدة', href: 'new-sale-ar.html', permission: 'create_invoice', cls: 'qa-tile gm-shimmer-surface shadow-sm', style: 'background:var(--gm-primary); color:var(--gm-on-primary);', badgeStyle: 'background:rgba(255,255,255,0.16);' },
+    { id: 'newSale', icon: 'add_shopping_cart', label: 'مبيعات جديدة', href: 'new-sale-ar.html', permission: 'create_invoice', cls: 'qa-tile gm-goldbar shadow-sm', style: '', badgeStyle: 'background:rgba(255,255,255,0.28);' },
     { id: 'purchaseInvoice', icon: 'local_shipping', label: 'فاتورة شراء', href: 'create-invoice-v2-ar.html', permission: 'create_invoice', cls: 'qa-tile bg-white border border-secondary text-secondary shadow-sm', badgeStyle: 'background:rgba(116,90,37,0.1);' },
     { id: 'salesReturn', icon: 'keyboard_return', label: 'مرتجع مبيعات', href: 'sales-return-ar.html', permission: 'create_invoice', cls: 'qa-tile bg-white border-2 shadow-sm', style: 'border-color:#7f1d1d; color:#7f1d1d;', badgeStyle: 'background:rgba(127,29,29,0.08);' },
     { id: 'cashbox', icon: 'account_balance_wallet', label: 'الحركة اليومية', href: 'daily-cashbox-ar.html', permission: 'manage_daily_cashbox', cls: 'qa-tile gold-accent text-white shadow-sm ring-2 ring-secondary ring-offset-1' },
@@ -2715,6 +2728,7 @@ body.gm-drawer-open main.gm-pushable{transform:translateX(-46px) scale(.92);filt
             .single();
 
         const storeCurrency = (store && store.currency) ? store.currency.toUpperCase() : 'AED';
+        const gsU = document.getElementById('gmGsUnit'); if (gsU) gsU.textContent = currencySymbolFor(storeCurrency); // gold strip unit
         const order = [storeCurrency];
         ['USD', 'EUR'].forEach(c => { if (!order.includes(c)) order.push(c); });
         window.__goldmindCurrencyOrder = order;
@@ -2812,6 +2826,14 @@ body.gm-drawer-open main.gm-pushable{transform:translateX(-46px) scale(.92);filt
                 .eq('store_id', GOLDMIND_STORE_ID);
             (data || []).forEach(row => { prices[row.karat] = Number(row.price_per_gram); });
             renderBadge();
+            const strip = document.getElementById('gmGoldStrip');
+            if (strip && prices[24] != null) {
+                const f = v => v != null ? gmMoney(v) : '—';
+                document.getElementById('gmGs24').textContent = f(prices[24]);
+                document.getElementById('gmGs21').textContent = f(prices[21]);
+                document.getElementById('gmGs18').textContent = f(prices[18]);
+                strip.classList.remove('hidden');
+            }
         })();
     })();
 
