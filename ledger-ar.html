@@ -868,10 +868,11 @@ async function load() {
   // barcode + photo of every piece that moved, shown in the voucher edit form
   piecesById = {};
   const pieceIds = [...new Set((moveRows || []).map(m => m.piece_id).filter(Boolean))];
-  for (let i = 0; i < pieceIds.length; i += 100) {
-    const { data: ps } = await goldmindClient.from('pieces').select('id, barcode, photo_url').in('id', pieceIds.slice(i, i + 100));
-    (ps || []).forEach(x => { piecesById[x.id] = x; });
-  }
+  // fetched in parallel: 1,400 pieces in batches one after another held the page for seconds (بشار 2026-12-08)
+  const chunks = [];
+  for (let i = 0; i < pieceIds.length; i += 150) chunks.push(pieceIds.slice(i, i + 150));
+  await Promise.all(chunks.map(ids => goldmindClient.from('pieces').select('id, barcode, photo_url').in('id', ids)
+    .then(({ data: ps }) => { (ps || []).forEach(x => { piecesById[x.id] = x; }); })));
 
   // Deep-link support: invoices-archive-ar.html's "مبيعات تجار" rows link
   // here as ?trader=<id> to jump straight to that trader's detail view.
@@ -1400,7 +1401,13 @@ function showTraderDetail(traderId) {
       <td class="n c strong" data-l="مدين"><span class="${DIR.out[4]}" style="color:${DIR.out[2]}">${fOut ? fmtMoney(fOut) : ''}</span></td>
       <td class="n c strong" data-l="دائن"><span class="${DIR.in[4]}" style="color:${DIR.in[2]}">${fIn ? fmtMoney(fIn) : ''}</span></td>
       <td class="n bal" data-l="رصيد الذهب بعدها">${ldBal(r.g)}</td><td class="n bal" data-l="الرصيد النقدي بعدها">${ldMoney(r.f)}</td></tr>`;
-  }).join('');
+  });
+  // A big account (e.g. 1,400 single-piece vouchers) took seconds to open on a phone: the newest
+  // LD_FIRST lines go in at once, the older ones when asked (بشار 2026-12-08). Totals and balances cover all.
+  const LD_FIRST = 150;
+  window.ldMoreRows = rowsHtml.slice(LD_FIRST);
+  const rowsShown = rowsHtml.slice(0, LD_FIRST).join('') + (window.ldMoreRows.length
+    ? `<tr class="ld-more"><td colspan="13" style="text-align:center;padding:10px"><button type="button" onclick="ldShowMoreRows(this)" class="h-10 px-4 rounded-lg border border-outline-variant text-[13px] font-semibold">عرض الحركات الأقدم (${window.ldMoreRows.length})</button></td></tr>` : '');
   ldTbl.innerHTML = `<div class="flex items-center justify-between mb-2"><b class="text-[15px]">كشف الحساب</b></div>
     <table class="ld-st"><thead>
       <tr class="grp"><th colspan="4"></th><th colspan="4" class="gg">الذهب</th><th colspan="3" class="gc">المصنعية والنقد</th><th colspan="2" class="gb">الرصيد بعدها</th></tr>
@@ -1408,7 +1415,7 @@ function showTraderDetail(traderId) {
         <th class="n gg">الوزن القائم (غ)</th><th class="n gg">العيار</th><th class="n gg">صادر عيار 24 (غ)</th><th class="n gg">وارد عيار 24 (غ)</th>
         <th class="n gc">متوسط مصنعية الجرام</th><th class="n gc">مدين</th><th class="n gc">دائن</th>
         <th class="n gb">ذهب عيار 24</th><th class="n gb">نقدي</th></tr></thead>
-    <tbody>${rowsHtml}</tbody>
+    <tbody>${rowsShown}</tbody>
     <tfoot>
       <tr><td colspan="4"><b>المجموع</b></td><td></td><td></td>
         <td class="n strong" data-l="صادر عيار 24"><span class="${DIR.out[4]}" style="color:${DIR.out[2]}">${fmt(tot.g24Out)}</span></td>
@@ -1420,7 +1427,8 @@ function showTraderDetail(traderId) {
     <div class="ld-fin-m"><span>الرصيد النهائي</span><b>${ldBal(traderGoldBalance(traderId))}</b><b>${ldMoney(traderFeeBalance(traderId))}</b></div>
     <p class="text-[12px] text-on-surface-variant mt-2">الرصيد بنفس ألوان بطاقة الحساب أعلى الصفحة. كل سند متعدد القطع في سطر واحد بمجموعه؛ اضغط السطر لإظهار خياراته (القطع، ربح السند، تعديل، حذف).</p>`;
   listEl.classList.toggle('ld-collapsed', !window.ldCards); // stays open once the user opened the cards
-  listEl.innerHTML = renderGroups.map(group => {
+  const LD_CARDS = 80; // the statement above lists every line; the cards show the newest ones
+  listEl.innerHTML = (renderGroups.length > LD_CARDS ? `<p class="text-[12px] text-on-surface-variant py-2">آخر ${LD_CARDS} سنداً من ${renderGroups.length} — كل الحركات في كشف الحساب.</p>` : '') + renderGroups.slice(0, LD_CARDS).map(group => {
     if (group.kind === 'invoice') {
       const rows = group.rows;
       const first = rows[0];
@@ -1635,6 +1643,13 @@ function showTraderDetail(traderId) {
 
       </div>`;
   }).join('');
+}
+
+function ldShowMoreRows(btn) {
+  const tr = btn.closest('tr');
+  tr.insertAdjacentHTML('beforebegin', (window.ldMoreRows || []).join(''));
+  window.ldMoreRows = [];
+  tr.remove();
 }
 
 const obEditState = {}; // per-movement-id { direction, type }
