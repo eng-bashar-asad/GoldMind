@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict 1aShLEiUTvRBqjIZ1EqWSBhv7V1DSbv4PpCnD1HUOQhLlvyr0IUfEbunGdpQixw
+\restrict Sj7Z4NQ5mTARerwUkijg1zE0r340afkDdeIIn09URbLkyMhX1kb1xFOjMkoUght
 
 
 SET statement_timeout = 0;
@@ -2104,6 +2104,9 @@ begin
     if public.gm_fiscal_closed(st, od) then
       raise exception 'السنة المالية % مقفلة', extract(year from od)::int using errcode = '42501';
     end if;
+    if public.gm_period_locked(st, od) then
+      raise exception 'الفترة مقفلة — لا يمكن تعديل أو حذف حركات بتاريخ فيها. للتصحيح سجّل حركة عكسية بتاريخ اليوم.' using errcode = '42501';
+    end if;
     if tg_op = 'DELETE' then return old; end if;
     if new.created_at is not distinct from old.created_at then return new; end if;
   end if;
@@ -2114,6 +2117,9 @@ begin
   if nd > today then raise exception 'لا يمكن تسجيل حركة بتاريخ لاحق' using errcode = '22008'; end if;
   if public.gm_fiscal_closed(st, nd) then
     raise exception 'السنة المالية % مقفلة — لا يمكن التسجيل بتاريخ فيها', extract(year from nd)::int using errcode = '42501';
+  end if;
+  if public.gm_period_locked(st, nd) then
+    raise exception 'الفترة مقفلة — لا يمكن التسجيل بتاريخ فيها' using errcode = '42501';
   end if;
   return new;
 end $$;
@@ -2966,6 +2972,31 @@ CREATE FUNCTION public.gm_gl_trial_balance(p_store uuid, p_from date, p_to date)
 
 
 --
+-- Name: gm_invite_guard(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gm_invite_guard() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'public'
+    AS $$
+declare me record; k text;
+begin
+  if current_user <> 'authenticated' or auth.uid() is null or public.is_platform_admin() then return new; end if;
+  select role, permissions into me from staff where user_id = auth.uid() and store_id = new.store_id and suspended_at is null;
+  if new.role is distinct from 'staff' and coalesce(me.role, '') <> 'owner' then
+    raise exception 'الدعوة تكون بدور موظف فقط' using errcode = '42501';
+  end if;
+  if coalesce(me.role, '') = 'owner' then return new; end if;
+  for k in select key from jsonb_each_text(coalesce(new.permissions, '{}'::jsonb)) where value = 'true' loop
+    if coalesce(me.permissions ->> k, '') <> 'true' then
+      raise exception 'لا يمكنك منح صلاحية لا تملكها (%)', k using errcode = '42501';
+    end if;
+  end loop;
+  return new;
+end $$;
+
+
+--
 -- Name: gm_invoice_audit_guard(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -3449,6 +3480,28 @@ end $$;
 
 
 --
+-- Name: gm_same_store_refs(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gm_same_store_refs() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'public'
+    AS $$
+declare j jsonb := to_jsonb(new); bad boolean := false;
+begin
+  if current_user <> 'authenticated' then return new; end if;
+  if tg_table_name = 'trader_movements' then
+    bad := (new.piece_id is not null and not exists (select 1 from pieces p where p.id = new.piece_id and p.store_id = new.store_id))
+        or (new.gold_stock_lot_id is not null and not exists (select 1 from gold_stock_lots l where l.id = new.gold_stock_lot_id and l.store_id = new.store_id));
+  elsif j ? 'invoice_id' and j->>'invoice_id' is not null then
+    bad := not exists (select 1 from invoices i where i.id = (j->>'invoice_id')::uuid and i.store_id = (j->>'store_id')::uuid);
+  end if;
+  if bad then raise exception 'السجل يشير إلى بيانات من متجر آخر' using errcode = '42501'; end if;
+  return new;
+end $$;
+
+
+--
 -- Name: gm_scrap_price_at_purchase(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -3602,7 +3655,8 @@ CREATE FUNCTION public.gm_session_ok() RETURNS boolean
     SET search_path TO 'public'
     AS $$
   select auth.uid() is null
-    or coalesce((select bool_or(a->>'method' <> 'password') from jsonb_array_elements(coalesce(auth.jwt()->'amr', '[]'::jsonb)) a), true)
+    or coalesce((select bool_or(a->>'method' not in ('password', 'totp', 'phone', 'mfa/totp', 'mfa/phone', 'webauthn', 'mfa/webauthn'))
+                 from jsonb_array_elements(coalesce(auth.jwt()->'amr', '[]'::jsonb)) a), true)
     or exists (select 1 from auth.users u where u.id = auth.uid() and u.email like '%@staff.goldmind.app')
     or exists (select 1 from public.login_2fa l where l.session_id = nullif(auth.jwt()->>'session_id', '')::uuid
                  and l.user_id = auth.uid() and l.verified_at is not null);
@@ -3691,6 +3745,23 @@ begin
     insert into expense_entries (store_id, category_id, amount, description, created_by)
     values (v.store_id, cat_id, loss, dsc, (select id from staff where user_id = auth.uid() and store_id = v.store_id limit 1));
   end if;
+end $$;
+
+
+--
+-- Name: gm_store_org_guard(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gm_store_org_guard() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'public'
+    AS $$
+begin
+  if current_user = 'authenticated' and new.organization_id is distinct from old.organization_id
+     and not public.is_platform_admin() then
+    raise exception 'لا يمكن تغيير مؤسسة الفرع من هنا' using errcode = '42501';
+  end if;
+  return new;
 end $$;
 
 
@@ -4340,24 +4411,23 @@ CREATE FUNCTION public.login_email_for(p_username text, p_password text) RETURNS
 declare v_ip text; v_user text := 'u:' || lower(trim(coalesce(p_username, ''))); v_email text; v_hash text;
 begin
   if length(coalesce(p_password, '')) = 0 or length(v_user) < 5 then return null; end if;
-    v_ip := split_part(coalesce((current_setting('request.headers', true)::json ->> 'x-forwarded-for'), 'unknown'), ',', 1);
-      if (select count(*) from lookup_username_attempts where caller_ip = v_ip and attempted_at > now() - interval '60 seconds') >= 5
-           or (select count(*) from lookup_username_attempts where caller_ip = v_user and attempted_at > now() - interval '5 minutes') >= 10
-                or (select count(*) from lookup_username_attempts where attempted_at > now() - interval '60 seconds') >= 120 then
-                    raise exception 'RATE_LIMITED' using errcode = '42901';
-                      end if;
-                        insert into lookup_username_attempts (caller_ip) values (v_ip), (v_user);
-                          delete from lookup_username_attempts where attempted_at < now() - interval '10 minutes';
-                            select u.email::text, u.encrypted_password into v_email, v_hash
-                                from user_profiles up join auth.users u on u.id = up.id
-                                   where lower(up.username) = lower(trim(p_username)) limit 1;
-                                     if v_hash is null or v_hash = '' then
-                                         perform crypt(p_password, '$2a$10$abcdefghijklmnopqrstuuJ7xJ0hX5d2h5e4lV0YbQyH3n7m1QW2e');
-                                             return null;
-                                               end if;
-                                                 if crypt(p_password, v_hash) = v_hash then return v_email; end if;
-                                                   return null;
-                                                   end $_$;
+  v_ip := split_part(coalesce((current_setting('request.headers', true)::json ->> 'x-forwarded-for'), 'unknown'), ',', 1);
+  if (select count(*) from lookup_username_attempts where caller_ip = v_ip and attempted_at > now() - interval '60 seconds') >= 5
+     or (select count(*) from lookup_username_attempts where caller_ip = v_user and attempted_at > now() - interval '5 minutes') >= 10 then
+    raise exception 'RATE_LIMITED' using errcode = '42901';
+  end if;
+  insert into lookup_username_attempts (caller_ip) values (v_ip), (v_user);
+  delete from lookup_username_attempts where attempted_at < now() - interval '10 minutes';
+  select u.email::text, u.encrypted_password into v_email, v_hash
+    from user_profiles up join auth.users u on u.id = up.id
+   where lower(up.username) = lower(trim(p_username)) limit 1;
+  if v_hash is null or v_hash = '' then
+    perform crypt(p_password, '$2a$10$abcdefghijklmnopqrstuuJ7xJ0hX5d2h5e4lV0YbQyH3n7m1QW2e');
+    return null;
+  end if;
+  if crypt(p_password, v_hash) = v_hash then return v_email; end if;
+  return null;
+end $_$;
 
 
 --
@@ -12110,6 +12180,27 @@ CREATE INDEX zebra_label_fields_store_idx ON public.zebra_label_fields USING btr
 
 
 --
+-- Name: cash_movements aa_same_store_refs; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER aa_same_store_refs BEFORE INSERT OR UPDATE ON public.cash_movements FOR EACH ROW EXECUTE FUNCTION public.gm_same_store_refs();
+
+
+--
+-- Name: customer_debts aa_same_store_refs; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER aa_same_store_refs BEFORE INSERT OR UPDATE ON public.customer_debts FOR EACH ROW EXECUTE FUNCTION public.gm_same_store_refs();
+
+
+--
+-- Name: trader_movements aa_same_store_refs; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER aa_same_store_refs BEFORE INSERT OR UPDATE ON public.trader_movements FOR EACH ROW EXECUTE FUNCTION public.gm_same_store_refs();
+
+
+--
 -- Name: cash_movements audit_row; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -12135,6 +12226,13 @@ CREATE TRIGGER audit_row AFTER INSERT OR UPDATE ON public.customer_deposits FOR 
 --
 
 CREATE TRIGGER audit_row AFTER INSERT OR UPDATE ON public.customers FOR EACH ROW EXECUTE FUNCTION public.log_audit_event();
+
+
+--
+-- Name: daily_cash_log audit_row; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER audit_row AFTER INSERT OR UPDATE ON public.daily_cash_log FOR EACH ROW EXECUTE FUNCTION public.log_audit_event();
 
 
 --
@@ -12261,6 +12359,13 @@ CREATE TRIGGER audit_row_del AFTER DELETE ON public.customer_deposits FOR EACH R
 --
 
 CREATE TRIGGER audit_row_del AFTER DELETE ON public.customers FOR EACH ROW EXECUTE FUNCTION public.log_audit_event();
+
+
+--
+-- Name: daily_cash_log audit_row_del; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER audit_row_del AFTER DELETE ON public.daily_cash_log FOR EACH ROW EXECUTE FUNCTION public.log_audit_event();
 
 
 --
@@ -12803,6 +12908,13 @@ CREATE TRIGGER zz_gl_post AFTER INSERT OR DELETE OR UPDATE ON public.trader_move
 
 
 --
+-- Name: store_invites zz_invite_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER zz_invite_guard BEFORE INSERT OR UPDATE ON public.store_invites FOR EACH ROW EXECUTE FUNCTION public.gm_invite_guard();
+
+
+--
 -- Name: cash_movements zz_period_guard; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -12891,6 +13003,13 @@ CREATE TRIGGER zz_period_guard BEFORE INSERT OR DELETE OR UPDATE ON public.stock
 --
 
 CREATE TRIGGER zz_period_guard BEFORE INSERT OR DELETE OR UPDATE ON public.trader_movements FOR EACH ROW EXECUTE FUNCTION public.gm_period_guard();
+
+
+--
+-- Name: stores zz_store_org_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER zz_store_org_guard BEFORE UPDATE ON public.stores FOR EACH ROW EXECUTE FUNCTION public.gm_store_org_guard();
 
 
 --
@@ -14335,7 +14454,12 @@ ALTER TABLE public.audit_log ENABLE ROW LEVEL SECURITY;
 -- Name: audit_log audit_log_select; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY audit_log_select ON public.audit_log FOR SELECT USING ((public.is_store_member(store_id) AND public.has_permission('view_reports'::text, store_id)));
+CREATE POLICY audit_log_select ON public.audit_log FOR SELECT TO authenticated USING ((public.is_store_member(store_id) AND public.has_permission('view_reports'::text, store_id) AND
+CASE table_name
+    WHEN 'payroll_payments'::text THEN public.has_permission('manage_payroll'::text, store_id)
+    WHEN 'customers'::text THEN public.has_permission('view_customers'::text, store_id)
+    ELSE true
+END));
 
 
 --
@@ -15737,14 +15861,14 @@ ALTER TABLE public.subscriptions ENABLE ROW LEVEL SECURITY;
 -- Name: subscriptions subscriptions_add; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY subscriptions_add ON public.subscriptions FOR INSERT TO authenticated WITH CHECK ((public.is_store_member(store_id) AND public.has_permission('manage_subscription'::text, store_id)));
+CREATE POLICY subscriptions_add ON public.subscriptions FOR INSERT TO authenticated WITH CHECK (public.is_platform_admin());
 
 
 --
 -- Name: subscriptions subscriptions_change; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY subscriptions_change ON public.subscriptions FOR UPDATE TO authenticated USING ((public.is_store_member(store_id) AND public.has_permission('manage_subscription'::text, store_id))) WITH CHECK ((public.is_store_member(store_id) AND public.has_permission('manage_subscription'::text, store_id)));
+CREATE POLICY subscriptions_change ON public.subscriptions FOR UPDATE TO authenticated USING (public.is_platform_admin()) WITH CHECK (public.is_platform_admin());
 
 
 --
@@ -15758,7 +15882,7 @@ CREATE POLICY subscriptions_read ON public.subscriptions FOR SELECT TO authentic
 -- Name: subscriptions subscriptions_remove; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY subscriptions_remove ON public.subscriptions FOR DELETE TO authenticated USING ((public.is_store_member(store_id) AND public.has_permission('manage_subscription'::text, store_id)));
+CREATE POLICY subscriptions_remove ON public.subscriptions FOR DELETE TO authenticated USING (public.is_platform_admin());
 
 
 --
@@ -16687,6 +16811,14 @@ GRANT ALL ON FUNCTION public.gm_gl_trial_balance(p_store uuid, p_from date, p_to
 
 
 --
+-- Name: FUNCTION gm_invite_guard(); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gm_invite_guard() FROM PUBLIC;
+GRANT ALL ON FUNCTION public.gm_invite_guard() TO service_role;
+
+
+--
 -- Name: FUNCTION gm_invoice_audit_guard(); Type: ACL; Schema: public; Owner: -
 --
 
@@ -16857,6 +16989,14 @@ GRANT ALL ON FUNCTION public.gm_sale_debt_to_daily(p_invoice uuid, p_amount nume
 
 
 --
+-- Name: FUNCTION gm_same_store_refs(); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gm_same_store_refs() FROM PUBLIC;
+GRANT ALL ON FUNCTION public.gm_same_store_refs() TO service_role;
+
+
+--
 -- Name: FUNCTION gm_scrap_price_at_purchase(); Type: ACL; Schema: public; Owner: -
 --
 
@@ -16922,6 +17062,14 @@ GRANT ALL ON FUNCTION public.gm_staff_guard() TO service_role;
 
 REVOKE ALL ON FUNCTION public.gm_stock_in_rescrap(p_voucher uuid) FROM PUBLIC;
 GRANT ALL ON FUNCTION public.gm_stock_in_rescrap(p_voucher uuid) TO service_role;
+
+
+--
+-- Name: FUNCTION gm_store_org_guard(); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gm_store_org_guard() FROM PUBLIC;
+GRANT ALL ON FUNCTION public.gm_store_org_guard() TO service_role;
 
 
 --
@@ -17122,7 +17270,7 @@ GRANT ALL ON FUNCTION public.login_email_for(p_username text, p_password text) T
 -- Name: FUNCTION lookup_email_by_username(p_username text); Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON FUNCTION public.lookup_email_by_username(p_username text) TO anon;
+REVOKE ALL ON FUNCTION public.lookup_email_by_username(p_username text) FROM PUBLIC;
 GRANT ALL ON FUNCTION public.lookup_email_by_username(p_username text) TO authenticated;
 GRANT ALL ON FUNCTION public.lookup_email_by_username(p_username text) TO service_role;
 
@@ -18832,5 +18980,5 @@ ALTER DEFAULT PRIVILEGES FOR ROLE supabase_admin IN SCHEMA public GRANT ALL ON T
 -- PostgreSQL database dump complete
 --
 
-\unrestrict 1aShLEiUTvRBqjIZ1EqWSBhv7V1DSbv4PpCnD1HUOQhLlvyr0IUfEbunGdpQixw
+\unrestrict Sj7Z4NQ5mTARerwUkijg1zE0r340afkDdeIIn09URbLkyMhX1kb1xFOjMkoUght
 
