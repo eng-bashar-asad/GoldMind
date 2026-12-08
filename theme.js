@@ -6,6 +6,13 @@ if (!history.state) {
   history.replaceState({ gmPage: location.pathname }, '');
 }
 
+// Count-up headline numbers on every page (gm-countup.js, بشار 2026-12-08).
+(function () {
+  if (document.querySelector('script[src*="gm-countup.js"]')) return;
+  var sc = document.createElement('script'); sc.src = 'gm-countup.js?v=1'; sc.defer = true;
+  (document.head || document.documentElement).appendChild(sc);
+})();
+
 // ---------- In-app update check (packaged Android APK only) ----------
 // The website (GitHub Pages / "add to home screen") always serves the
 // latest code on its own — the service worker fetches every page

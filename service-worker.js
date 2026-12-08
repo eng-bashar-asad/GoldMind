@@ -1,4 +1,4 @@
-const CACHE_NAME = 'goldmind-shell-v514';
+const CACHE_NAME = 'goldmind-shell-v515';
 // Inside the installed app (Capacitor serves the bundled files from https://localhost) the files are
 // already on the phone, and this worker survives an app update: it kept serving the PREVIOUS version's
 // cached theme.js / build-info.json on the first launch after updating, so the update bar came back
@@ -7,6 +7,7 @@ const IN_APP = self.location.hostname === 'localhost';
 // Pages and files needed to keep selling with no internet. Each is cached on
 // its own so one missing file can't block the rest.
 const SHELL_ASSETS = [
+  './gm-countup.js?v=1',
   './manifest.json',
   './icon-192.png',
   './icon-512.png',
