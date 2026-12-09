@@ -761,6 +761,11 @@ html:not(.gm-light-canvas) .gm-on-canvas, html:not(.gm-light-canvas) #storeNameE
 html:not(.gm-light-canvas) .gm-chip-btn{color:#F7EFE9;border-color:rgba(255,255,255,.4)}
 html:not(.gm-light-canvas) #movementsDayNav .text-on-surface{color:#F7EFE9 !important}
 .gm-menu-btn{position:relative;flex:none;width:46px;height:46px;border-radius:16px;border:0;display:flex;align-items:center;justify-content:center}
+.gm-logo-btn{border-radius:14px;padding:0;background:linear-gradient(180deg,#F6DE8E,#E2B84A 50%,#C8952B);box-shadow:0 0 0 1px rgba(200,149,43,.7),0 6px 14px -8px rgba(120,80,10,.7)}
+.gm-logo-btn.has-logo{background:#fff}
+.gm-logo-in{display:flex;align-items:center;justify-content:center;width:100%;height:100%;border-radius:14px;overflow:hidden;font-weight:800;font-size:20px;color:#2A1C05}
+.gm-logo-in img{width:100%;height:100%;object-fit:contain}
+.gm-logo-menu{position:absolute;bottom:-4px;left:-4px;width:18px;height:18px;border-radius:50%;font-size:13px!important;display:flex;align-items:center;justify-content:center;background:#1F1A12;color:#E9CF8B;box-shadow:0 0 0 2px var(--gm-bg-elevated,#F3EEDF)}
 /* ===== dark drawer ===== */
 #navDrawer.gm-dark{background:#17140F;color:#F3EEDF;width:316px;max-width:86vw;border-radius:28px 0 0 28px;transition:transform .5s cubic-bezier(.22,1,.36,1),box-shadow .5s;box-shadow:none!important}
 #navDrawer.gm-dark.gm-open{box-shadow:-24px 0 60px rgba(0,0,0,.45)!important}
@@ -1371,26 +1376,49 @@ body.gm-drawer-open main.gm-pushable{transform:translateX(-46px) scale(.92);filt
 })();
 </script>
 
-<!-- TopAppBar -->
+<!-- TopAppBar (بشار 2026-12-09): the company logo opens the side menu, the company name is the title,
+     the greeting sits small under the icons on the left. The old company row under the header is gone on the phone. -->
 <header class="lg:hidden fixed top-0 right-0 w-full h-16 z-50 flex justify-between items-center px-margin-mobile gap-2" style="background:var(--gm-bg-elevated, #F3EEDF);">
-<div class="flex items-center gap-3 min-w-0 flex-1">
-<button class="gm-menu-btn gm-gold" aria-label="فتح القائمة" onclick="openNavDrawer()"><span class="material-symbols-outlined" style="position:relative;">menu</span><span class="gm-sweep" aria-hidden="true"></span></button>
-<div class="min-w-0"><h1 class="gm-on-canvas truncate" id="mobGreet" style="margin:0; font-size:16px; font-weight:700; color:#1F1A12;">الشاشة الرئيسية</h1>
-<div class="gm-on-canvas truncate" id="mobGreetSub" style="font-size:12px; color:#6B6355;"></div></div>
+<div class="flex items-center gap-2.5 min-w-0 flex-1">
+<button class="gm-menu-btn gm-logo-btn" id="mobLogoBtn" aria-label="فتح القائمة" onclick="openNavDrawer()"><span id="mobLogo" class="gm-logo-in" aria-hidden="true"><span class="material-symbols-outlined">menu</span></span><span class="gm-logo-menu material-symbols-outlined" aria-hidden="true">menu</span></button>
+<div class="min-w-0"><h1 class="gm-on-canvas" id="mobGreet" dir="auto" style="margin:0; font-size:15px; font-weight:700; line-height:1.2; color:#1F1A12; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; text-align:right; word-break:break-word;">الشاشة الرئيسية</h1>
+<button type="button" class="hidden" id="storeSwitchBtn" onclick="openStoreSwitcher()" style="margin-top:2px;background:transparent;border:1px solid rgba(155,120,40,.45);color:inherit;border-radius:999px;padding:0 8px;height:20px;font-size:11px;font-weight:600;align-items:center;gap:3px;cursor:pointer;"><span class="material-symbols-outlined" style="font-size:14px;">swap_horiz</span>تبديل الشركة</button>
+<div class="hidden" id="mobGreetSub"></div></div>
 </div>
-<div class="flex items-center gap-2 shrink-0">
-<button id="moves-btn" aria-label="الحركات اليومية" onclick="document.getElementById('gmMovesSection').scrollIntoView({behavior:'smooth', block:'start'})" class="gm-hit w-10 h-10 rounded-full bg-surface-container-lowest flex items-center justify-center active:scale-90 transition-all relative" title="الحركات اليومية">
-<span class="material-symbols-outlined text-[20px]" style="color:#1F1A12;">history</span>
+<div class="flex flex-col items-end gap-1 shrink-0">
+<div class="flex items-center gap-1.5">
+<button id="moves-btn" aria-label="الحركات اليومية" onclick="document.getElementById('gmMovesSection').scrollIntoView({behavior:'smooth', block:'start'})" class="gm-hit w-9 h-9 rounded-full bg-surface-container-lowest flex items-center justify-center active:scale-90 transition-all relative" title="الحركات اليومية">
+<span class="material-symbols-outlined text-[19px]" style="color:#1F1A12;">history</span>
 <span id="gmMovesBadge" class="hidden absolute -top-0.5 -left-0.5 min-w-[16px] h-4 px-1 rounded-full text-[11px] font-bold items-center justify-center" style="background:#8A6A1C;color:#fff;"></span>
 </button>
-<button id="quick-search-btn" aria-label="بحث سريع" onclick="typeof openQuickSearch === 'function' && openQuickSearch()" class="gm-hit w-10 h-10 rounded-full bg-surface-container-lowest flex items-center justify-center active:scale-90 transition-all" title="بحث سريع">
-<span class="material-symbols-outlined text-[20px]" style="color:#1F1A12;">search</span>
+<button id="quick-search-btn" aria-label="بحث سريع" onclick="typeof openQuickSearch === 'function' && openQuickSearch()" class="gm-hit w-9 h-9 rounded-full bg-surface-container-lowest flex items-center justify-center active:scale-90 transition-all" title="بحث سريع">
+<span class="material-symbols-outlined text-[19px]" style="color:#1F1A12;">search</span>
 </button>
-<button id="currency-toggle-btn" aria-label="تبديل العملة" onclick="toggleCurrency()" class="gm-hit w-10 h-10 rounded-full bg-surface-container-lowest flex items-center justify-center text-[13px] font-bold active:scale-90 transition-all" style="color:#1F1A12;" title="تبديل العملة">
+<button id="currency-toggle-btn" aria-label="تبديل العملة" onclick="toggleCurrency()" class="gm-hit w-9 h-9 rounded-full bg-surface-container-lowest flex items-center justify-center text-[13px] font-bold active:scale-90 transition-all" style="color:#1F1A12;" title="تبديل العملة">
                 AED
             </button>
 </div>
+<div class="flex items-center gap-1.5 gm-on-canvas" style="font-size:11px;line-height:14px;color:#6B6355;">
+<button id="gmOnlineBtn" type="button" onclick="gmOpenOnline()" aria-label="الموظفون المتصلون" class="hidden items-center gap-1 rounded-full px-1.5" style="position:relative;z-index:1;height:18px;font-size:10px;border:1px solid var(--gm-outline-variant,#E3D6B4);color:inherit;"><span id="gmOnlineDot" style="width:6px;height:6px;border-radius:50%;background:#B9AE97;display:inline-block;"></span><b id="gmOnlineCount">0</b> متصل</button>
+<span class="truncate" id="mobHi" style="max-width:150px;"></span>
+</div>
+</div>
 </header>
+<script>
+// Phone header: company name as the title, the company logo (or its first letter) on the menu button.
+window.gmMobBrand = function (name, logo) {
+  var t = document.getElementById('mobGreet'), l = document.getElementById('mobLogo');
+  if (name && t) t.textContent = name;
+  if (!l) return;
+  if (logo) {
+    var im = document.createElement('img'); im.src = logo; im.alt = '';
+    l.replaceChildren(im); l.parentElement.classList.add('has-logo');
+  } else if (name) {
+    l.textContent = name.trim().charAt(0) || '؟'; l.parentElement.classList.remove('has-logo');
+  }
+};
+gmMobBrand(localStorage.getItem('goldmind_store_name'), localStorage.getItem('goldmind_store_logo'));
+</script>
 <main class="gm-pushable lg:hidden pt-20 pb-24 px-margin-mobile max-w-md lg:max-w-6xl mx-auto lg:px-8">
 <!-- Free-trial countdown (shown while subscription status = trialing) -->
 <div id="trialBanner" class="hidden mb-4 items-center gap-3 rounded-xl p-3" style="background:linear-gradient(120deg,#1e333b,#132229);border:1px solid rgba(255,215,0,0.25);">
@@ -1419,13 +1447,13 @@ body.gm-drawer-open main.gm-pushable{transform:translateX(-46px) scale(.92);filt
 </section>
 <!-- Customer birthdays (company settings: تنبيه أعياد ميلاد الزبائن) -->
 <section id="bdayBox" class="hidden mb-4 dsk-debt" style="border-color:#E3C77E" aria-label="أعياد ميلاد الزبائن"></section>
-<!-- Profile/Welcome -->
-<section class="mb-4 flex items-center justify-between gap-3">
+<!-- Profile/Welcome: hidden since 2026-12-09, its name and logo moved into the header -->
+<section class="hidden" aria-hidden="true">
 <div class="flex items-center gap-3 min-w-0">
 <div class="w-12 h-12 rounded-full gm-avatar-grad flex items-center justify-center font-bold text-lg shrink-0 overflow-hidden" id="storeAvatarEl" style="visibility:hidden;"></div>
 <div class="min-w-0">
 <h2 class="font-headline-md text-on-primary font-bold" style="font-size:26px; line-height:32px; visibility:hidden;" id="storeNameEl"></h2>
-<button type="button" class="hidden mt-1" id="storeSwitchBtn" onclick="openStoreSwitcher()" style="position:relative;z-index:1;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.35);color:inherit;border-radius:999px;padding:3px 10px;font-size:12px;font-weight:600;align-items:center;gap:4px;cursor:pointer;"><span class="material-symbols-outlined" style="font-size:16px;">swap_horiz</span>تبديل الشركة</button>
+
 <script>
   // Show the store name/logo from last time instantly (no flash of
   // empty/wrong content) while the real values load from the database
@@ -1470,11 +1498,7 @@ body.gm-drawer-open main.gm-pushable{transform:translateX(-46px) scale(.92);filt
 </div>
 </div>
 <div class="flex items-center gap-2 shrink-0">
-<!-- Who is online (owner only): filled by the script at the end below. -->
-<button id="gmOnlineBtn" type="button" onclick="gmOpenOnline()" aria-label="الموظفون المتصلون" class="hidden w-16 h-16 rounded-2xl flex-col items-center justify-center gap-0.5 shrink-0 active:scale-95 transition-transform" style="background:var(--gm-surface-lowest,#FFFDF8);border:1px solid var(--gm-outline-variant,#E3D6B4);color:var(--gm-on-surface,#1F1A12);">
-<span class="flex items-center gap-1"><span id="gmOnlineDot" style="width:8px;height:8px;border-radius:50%;background:#B9AE97;display:inline-block;"></span><b id="gmOnlineCount" class="font-data-mono" style="font-size:16px;line-height:1;">0</b></span>
-<span style="font-size:11px;line-height:1.1;color:var(--gm-on-surface-variant,#6B6150);">موظف متصل</span>
-</button>
+
 <!-- Gold-price badge — shown only for the warm-ingot theme. Tapping it opens
      a small picker to switch which karat's price/gram it displays. -->
 <button id="hallmarkBadge" onclick="gmOpenKaratPicker()" class="hidden w-20 h-16 rounded-2xl border flex flex-col items-center justify-center gap-0.5 shrink-0 active:scale-95 transition-transform" style="border-color: var(--gm-accent); color: var(--gm-accent);">
@@ -1486,15 +1510,15 @@ body.gm-drawer-open main.gm-pushable{transform:translateX(-46px) scale(.92);filt
 </section>
 <!-- Gold price strip (بشار 2026-12-08, like dubaicityofgold.com): the shop's 24K price in the gold bar, 21K and 18K under it.
      Filled by loadPrices() below from the shop's own prices; hidden until a price exists. -->
-<section class="mb-4 lg:hidden hidden" id="gmGoldStrip" aria-label="سعر الذهب اليوم">
-<button type="button" onclick="typeof gmOpenKaratPicker === 'function' && gmOpenKaratPicker()" class="gm-goldbar w-full rounded-2xl px-4 py-3 flex items-center justify-between" style="min-height:60px">
-<span class="rounded-lg px-2.5 py-1 text-[15px] font-bold" style="border:1px solid rgba(110,70,5,.35);background:rgba(255,255,255,.2);font-family:'Times New Roman',serif">24K</span>
+<section class="mb-3 lg:hidden hidden" id="gmGoldStrip" aria-label="سعر الذهب اليوم">
+<button type="button" onclick="typeof gmOpenKaratPicker === 'function' && gmOpenKaratPicker()" class="gm-goldbar w-full rounded-xl px-3 py-1.5 flex items-center justify-between" style="min-height:44px">
+<span class="rounded-md px-2 py-0.5 text-[13px] font-bold" style="border:1px solid rgba(110,70,5,.35);background:rgba(255,255,255,.2);font-family:'Times New Roman',serif">24K</span>
 <span class="text-[12px] font-semibold gm-goldink">سعر الذهب اليوم</span>
-<span style="font-family:'Times New Roman',serif;direction:ltr;unicode-bidi:isolate"><span class="text-[12px] font-bold gm-goldink" id="gmGsUnit"></span> <b class="text-[28px] gm-goldink" id="gmGs24">—</b></span>
+<span style="font-family:'Times New Roman',serif;direction:ltr;unicode-bidi:isolate"><span class="text-[12px] font-bold gm-goldink" id="gmGsUnit"></span> <b class="text-[21px] gm-goldink" id="gmGs24">—</b></span>
 </button>
-<div class="grid grid-cols-2 gap-2 mt-2">
-<div class="gm-goldline rounded-xl px-3 py-2 flex items-center justify-between bg-surface-container-lowest"><span class="text-[13px] font-bold" style="color:#9C7A2B;font-family:'Times New Roman',serif">21K</span><b class="text-[19px] text-on-surface" style="font-family:'Times New Roman',serif" id="gmGs21">—</b></div>
-<div class="gm-goldline rounded-xl px-3 py-2 flex items-center justify-between bg-surface-container-lowest"><span class="text-[13px] font-bold" style="color:#9C7A2B;font-family:'Times New Roman',serif">18K</span><b class="text-[19px] text-on-surface" style="font-family:'Times New Roman',serif" id="gmGs18">—</b></div>
+<div class="grid grid-cols-2 gap-2 mt-1.5">
+<div class="gm-goldline rounded-xl px-3 py-1 flex items-center justify-between bg-surface-container-lowest"><span class="text-[12px] font-bold" style="color:#9C7A2B;font-family:'Times New Roman',serif">21K</span><b class="text-[16px] text-on-surface" style="font-family:'Times New Roman',serif" id="gmGs21">—</b></div>
+<div class="gm-goldline rounded-xl px-3 py-1 flex items-center justify-between bg-surface-container-lowest"><span class="text-[12px] font-bold" style="color:#9C7A2B;font-family:'Times New Roman',serif">18K</span><b class="text-[16px] text-on-surface" style="font-family:'Times New Roman',serif" id="gmGs18">—</b></div>
 </div>
 </section>
 <!-- Today: one big card (sales OR cash -- each staff member picks), and a
@@ -1984,6 +2008,7 @@ body.gm-drawer-open main.gm-pushable{transform:translateX(-46px) scale(.92);filt
                 }
                 avatarEl.style.visibility = 'visible';
                 if (dskAvatarEl) dskAvatarEl.style.visibility = 'visible';
+                gmMobBrand(gmShownName(store), store.logo_url || '');
                 if (dskNameEl) dskNameEl.style.visibility = 'visible';
             }
             if (staffRow) {
@@ -2001,7 +2026,7 @@ body.gm-drawer-open main.gm-pushable{transform:translateX(-46px) scale(.92);filt
                 const first = (staffRow.full_name || '').trim().split(/\s+/)[0];
                 const hi = (new Date().getHours() < 12 ? 'صباح الخير' : 'مساء الخير') + (first ? '، ' + first : '');
                 document.getElementById('dskGreet').textContent = hi;
-                document.getElementById('mobGreet').textContent = hi;
+                document.getElementById('mobHi').textContent = hi;
             }
             const storeLabel = store && (store.display_name || store.name);
             document.getElementById('dskGreetSub').textContent = [storeLabel,
