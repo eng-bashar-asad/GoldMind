@@ -13,12 +13,17 @@ name: Build GoldMind APK
 
 # One APK a day (Bashar 2026-11-02): building on every push gave two "update" bars within the
 # same hour when two fixes landed close together. The website still updates on every push;
-# the app is built once a night at 03:00 Dubai (23:00 UTC), and only if the app's own files
+# the app is built once a night at 02:41 Dubai (22:41 UTC), and only if the app's own files
 # changed since the APK on the release. An urgent fix: run this workflow by hand
 # (Actions -> Build GoldMind APK -> Run workflow), which always builds.
+# GitHub runs scheduled jobs late or drops them when it is busy, worst on the hour
+# (Bashar 2026-12-09: 4-9 hours late, and the night of 8 Dec never ran). So the night
+# build runs off the hour at 02:41 Dubai, and a second try at 09:23 Dubai builds only
+# if the night one left no fresh APK.
 on:
   schedule:
-    - cron: '0 23 * * *'
+    - cron: '41 22 * * *'
+    - cron: '23 5 * * *'
   workflow_dispatch: {}
 
 # Multiple pushes landing close together (e.g. several files updated in a
@@ -40,6 +45,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      actions: read
     outputs:
       changed: ${{ steps.cmp.outputs.changed }}
     steps:
@@ -55,6 +61,15 @@ jobs:
           CONTENT=$(git ls-files -s -- ':(glob)*.html' ':(glob)*.js' ':(glob)*.png' ':(glob)*.jpg' ':(glob)*.jpeg' ':(glob)*.svg' ':(glob)*.ico' ':(glob)*.webmanifest' 'app' | sha256sum | cut -c1-16)
           RELEASED=$(gh api "repos/${{ github.repository }}/releases/tags/app-latest" -q .body 2>/dev/null | grep -oE 'content [0-9a-f]{16}' | cut -d' ' -f2 || true)
           echo "app files $CONTENT, released APK ${RELEASED:-none}"
+          # Morning retry: the night run already happened (built or found nothing new) -> leave it.
+          if [ "${{ github.event.schedule }}" = "23 5 * * *" ]; then
+            SINCE=$(date -u -d '-10 hours' +%Y-%m-%dT%H:%M:%SZ)
+            NIGHT=$(gh api "repos/${{ github.repository }}/actions/workflows/build-apk.yml/runs?event=schedule&created=>$SINCE" -q '[.workflow_runs[] | select(.id != ${{ github.run_id }}) | select(.conclusion == "success")] | length' 2>/dev/null || echo 0)
+            if [ "${NIGHT:-0}" -gt 0 ]; then
+              echo "night run already done, morning retry not needed"
+              echo "changed=false" >> "$GITHUB_OUTPUT"; exit 0
+            fi
+          fi
           if [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ "$CONTENT" != "$RELEASED" ]; then
             echo "changed=true" >> "$GITHUB_OUTPUT"
           else

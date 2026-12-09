@@ -14,7 +14,10 @@ name: Database backup
 
 on:
   schedule:
-    - cron: '17 23 * * *' # 03:17 Dubai time
+    - cron: '47 22 * * *' # 02:47 Dubai time
+    # GitHub runs schedules late or drops them when busy (the night of 8 Dec never ran):
+    # a second try at 09:29 Dubai backs up only if no backup succeeded in the night.
+    - cron: '29 5 * * *'
   workflow_dispatch:
   push: # also run right after this file changes, to prove it works
     branches: [main]
@@ -28,7 +31,28 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  guard:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    outputs:
+      run: ${{ steps.g.outputs.run }}
+    steps:
+      - id: g
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          RUN=true
+          if [ "${{ github.event.schedule }}" = "29 5 * * *" ]; then
+            SINCE=$(date -u -d '-10 hours' +%Y-%m-%dT%H:%M:%SZ)
+            DONE=$(gh api "repos/${{ github.repository }}/actions/workflows/db-backup.yml/runs?status=success&created=>$SINCE" -q '.total_count' 2>/dev/null || echo 0)
+            if [ "${DONE:-0}" -gt 0 ]; then RUN=false; echo "a backup already succeeded since $SINCE"; fi
+          fi
+          echo "run=$RUN" >> "$GITHUB_OUTPUT"
+
   backup:
+    needs: guard
+    if: needs.guard.outputs.run == 'true'
     runs-on: ubuntu-latest
     services:
       scratch:
