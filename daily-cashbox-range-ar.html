@@ -137,7 +137,7 @@
     <div class="cr-seg" role="group" aria-label="تصفية الحركات">
       <button type="button" data-f="all" aria-pressed="true">كل الحركات</button>
       <button type="button" data-f="linked" aria-pressed="false">المربوطة فقط</button>
-      <button type="button" data-f="in" aria-pressed="false">داخل</button>
+      <button type="button" data-f="in" aria-pressed="false">وارد</button>
       <button type="button" data-f="out" aria-pressed="false">صادر</button>
     </div>
     <input id="crQ" type="search" placeholder="بحث في الحركات" aria-label="بحث في الحركات" class="h-10 w-full sm:w-56 rounded-full border px-4 text-[13px] bg-white/80" style="border-color:rgba(180,149,90,.4)"/>
@@ -238,7 +238,7 @@ function crRender() {
 
   document.getElementById('crSummary').innerHTML = R.curs.length ? R.curs.map(c => `
     <div class="glass-dark p-4"><div class="text-[12px]" style="color:#d9cfb8">${esc(c)} · رصيد أول الفترة</div><div class="n text-[20px] font-bold mt-1">${fmt(tot(R.open, c))}</div></div>
-    <div class="glass p-4"><div class="text-[12px] mut">${esc(c)} · إجمالي الداخل</div><div class="n text-[20px] font-bold mt-1 in">+ ${fmt(sumDir(c, 'in'))}</div></div>
+    <div class="glass p-4"><div class="text-[12px] mut">${esc(c)} · إجمالي الوارد</div><div class="n text-[20px] font-bold mt-1 in">+ ${fmt(sumDir(c, 'in'))}</div></div>
     <div class="glass p-4"><div class="text-[12px] mut">${esc(c)} · إجمالي الصادر</div><div class="n text-[20px] font-bold mt-1 out">− ${fmt(sumDir(c, 'out'))}</div></div>
     <div class="glass p-4 gold-glass"><div class="text-[12px] mut">${esc(c)} · رصيد آخر الفترة</div><div class="n text-[20px] font-bold mt-1">${fmt(tot(R.close, c))}</div></div>`).join('')
     : '<div class="glass p-4 text-[13px] mut">لا توجد حركات في الصندوق قبل هذه الفترة ولا خلالها.</div>';
@@ -275,11 +275,11 @@ function crRender() {
       <aside class="cr-side gold-glass">
         <div class="flex items-center gap-3">${cal}<div><b class="text-[16px]">${WEEK[d.date.getDay()]}</b><div class="text-[12px] mut">${crCount(d.rows.length)}</div></div></div>
         <div class="cr-kv"><span class="mut">أول اليوم</span><span>${bals(d.start)}</span></div>
-        <div class="cr-kv"><span class="mut">داخل</span><span>${kvs(d.tin, 'in', '+ ')}</span></div>
+        <div class="cr-kv"><span class="mut">وارد</span><span>${kvs(d.tin, 'in', '+ ')}</span></div>
         <div class="cr-kv"><span class="mut">صادر</span><span>${kvs(d.tout, 'out', '− ')}</span></div>
         <div class="cr-close"><div><span class="text-[12.5px]">آخر اليوم</span><span>${bals(d.end)}</span></div></div>
       </aside>
-      <table class="cr-tbl"><thead><tr><th>الوقت</th><th>العملية</th><th class="c-src">المصدر</th><th class="c-n">داخل</th><th class="c-n">صادر</th><th class="c-n">الرصيد بعدها</th><th><span class="sr-only">إجراءات</span></th></tr></thead>
+      <table class="cr-tbl"><thead><tr><th>الوقت</th><th>العملية</th><th class="c-src">المصدر</th><th class="c-n">وارد</th><th class="c-n">صادر</th><th class="c-n">الرصيد بعدها</th><th><span class="sr-only">إجراءات</span></th></tr></thead>
       <tbody>${rows}</tbody></table></article>`;
   }).join('');
   // the out column only exists on computers; on the phone the amount column carries both
@@ -334,11 +334,11 @@ function crOpen(id) {
 function crOpenLink(id) {
   const e = CR.all.find(x => x.id === id); if (!e) return;
   CR.linkFor = e;
-  document.getElementById('crLinkWhat').textContent = (e.direction === 'in' ? 'داخل' : 'صادر') + ' — ' + (e.operation_type || '') + ' — ' + fmt(e.amount) + ' ' + e.currency + ' · ' + crDayLabel(new Date(e.created_at));
+  document.getElementById('crLinkWhat').textContent = (e.direction === 'in' ? 'وارد' : 'صادر') + ' — ' + (e.operation_type || '') + ' — ' + fmt(e.amount) + ' ' + e.currency + ' · ' + crDayLabel(new Date(e.created_at));
   const partner = e.link_group ? CR.all.find(x => x.id !== e.id && x.link_group === e.link_group) : null;
   const sel = document.getElementById('crLinkSel');
   sel.innerHTML = '<option value="">بدون ربط</option>' + CR.range.filter(x => x.id !== e.id).map(x =>
-    `<option value="${x.id}">${esc(crDayLabel(new Date(x.created_at)))} · ${x.direction === 'in' ? 'داخل' : 'صادر'} — ${esc(x.operation_type)} — ${fmt(x.amount)} ${esc(x.currency)}</option>`).join('');
+    `<option value="${x.id}">${esc(crDayLabel(new Date(x.created_at)))} · ${x.direction === 'in' ? 'وارد' : 'صادر'} — ${esc(x.operation_type)} — ${fmt(x.amount)} ${esc(x.currency)}</option>`).join('');
   if (partner && !CR.range.some(x => x.id === partner.id)) sel.insertAdjacentHTML('beforeend', `<option value="${partner.id}">(خارج الفترة) ${esc(partner.operation_type)} — ${fmt(partner.amount)} ${esc(partner.currency)}</option>`);
   sel.value = partner ? partner.id : '';
   document.getElementById('crLinkErr').classList.add('hidden');

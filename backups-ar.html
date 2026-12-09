@@ -163,7 +163,7 @@ function bkDescribe(t, r) {
     s: [Number(r.weight_grams) ? fmt(r.weight_grams) + ' غ عيار ' + (r.karat || '') : '', Number(r.fab_fee_amount) ? fmt(r.fab_fee_amount) : '', r.notes].filter(Boolean).join(' · ') };
   if (t === 'customer_debts') return { t: (nameOf('customers', r.customer_id) || 'زبون') + ' — ' + (r.movement_type === 'debt_increase' ? 'عليه' : 'له'),
     s: [Number(r.cash_amount) ? fmt(r.cash_amount) : '', Number(r.gold_grams_24k) ? fmt(r.gold_grams_24k) + ' غ' : '', r.notes].filter(Boolean).join(' · ') };
-  if (t === 'cash_movements') return { t: (r.direction === 'in' ? 'داخل' : 'صادر') + ' ' + fmt(r.amount) + (r.box === 'bank' ? ' (البنك)' : ''), s: r.description || '' };
+  if (t === 'cash_movements') return { t: (r.direction === 'in' ? 'وارد' : 'صادر') + ' ' + fmt(r.amount) + (r.box === 'bank' ? ' (البنك)' : ''), s: r.description || '' };
   if (t === 'expense_entries') return { t: 'مصروف ' + fmt(r.amount), s: r.description || '' };
   return { t: r.name || '—', s: r.phone || '' };
 }

@@ -173,12 +173,12 @@ function mcRender() {
   const others = Object.keys(tot).filter(c => c !== base);
   document.getElementById('mcKpis').innerHTML =
     `<div class="mc-kpi dark"><small>صافي ${pl} · ${base}</small><b dir="ltr" class="font-data-mono">${fmt(b.in - b.out)}</b><i>${all.length} حركة</i></div>`
-    + `<div class="mc-kpi"><small>داخل ${pl}</small><b dir="ltr" class="font-data-mono text-success">${b.in ? '+' : ''}${fmt(b.in)}</b><i>${b.nIn} حركة · ${base}</i></div>`
-    + `<div class="mc-kpi"><small>خارج ${pl}</small><b dir="ltr" class="font-data-mono text-error">${b.out ? '−' : ''}${fmt(b.out)}</b><i>${b.nOut} حركة · ${base}</i></div>`
-    + others.map(c => `<div class="mc-kpi"><small>صافي ${c}</small><b dir="ltr" class="font-data-mono">${fmt(tot[c].in - tot[c].out)}</b><i>داخل ${fmt(tot[c].in)} · خارج ${fmt(tot[c].out)}</i></div>`).join('');
+    + `<div class="mc-kpi"><small>وارد ${pl}</small><b dir="ltr" class="font-data-mono text-success">${b.in ? '+' : ''}${fmt(b.in)}</b><i>${b.nIn} حركة · ${base}</i></div>`
+    + `<div class="mc-kpi"><small>صادر ${pl}</small><b dir="ltr" class="font-data-mono text-error">${b.out ? '−' : ''}${fmt(b.out)}</b><i>${b.nOut} حركة · ${base}</i></div>`
+    + others.map(c => `<div class="mc-kpi"><small>صافي ${c}</small><b dir="ltr" class="font-data-mono">${fmt(tot[c].in - tot[c].out)}</b><i>وارد ${fmt(tot[c].in)} · صادر ${fmt(tot[c].out)}</i></div>`).join('');
   // type chips with counts
   const cnt = {}; all.forEach(m => { const t = mcType(m); cnt[t] = (cnt[t] || 0) + 1; });
-  const chips = [['all', 'الكل', all.length], ['in', 'داخل', all.filter(m => m.direction === 'in').length], ['out', 'خارج', all.filter(m => m.direction !== 'in').length]]
+  const chips = [['all', 'الكل', all.length], ['in', 'وارد', all.filter(m => m.direction === 'in').length], ['out', 'صادر', all.filter(m => m.direction !== 'in').length]]
     .concat(Object.keys(MC_TYPES).filter(t => cnt[t]).map(t => [t, MC_TYPES[t][0], cnt[t]]));
   document.getElementById('mcTypes').innerHTML = chips.map(([k, l, n]) => `<button type="button" class="mc-chip${MC.type === k ? ' on' : ''}" onclick="mcSetType('${k}')">${l} <span class="font-data-mono">${n}</span></button>`).join('');
   // the table

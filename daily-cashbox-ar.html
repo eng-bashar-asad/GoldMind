@@ -332,12 +332,12 @@ html:root body #cashbox-table tbody :is(.dc-amt-in,.dc-amt-out) *{color:inherit!
 </div>
 <div class="dc-tools">
 <label class="dc-q"><span class="material-symbols-outlined" aria-hidden="true">search</span><input id="dcFilterQ" type="search" placeholder="بحث في حركات اليوم" aria-label="بحث في الحركات المعروضة" oninput="dcApplyFilter()"/></label>
-<div class="dc-seg" role="group" aria-label="الاتجاه" id="dcDirSeg"><button data-v="all" aria-pressed="true" onclick="dcSetFilter('dir',this)">الكل</button><button data-v="in" aria-pressed="false" onclick="dcSetFilter('dir',this)">داخل</button><button data-v="out" aria-pressed="false" onclick="dcSetFilter('dir',this)">صادر</button></div>
+<div class="dc-seg" role="group" aria-label="الاتجاه" id="dcDirSeg"><button data-v="all" aria-pressed="true" onclick="dcSetFilter('dir',this)">الكل</button><button data-v="in" aria-pressed="false" onclick="dcSetFilter('dir',this)">وارد</button><button data-v="out" aria-pressed="false" onclick="dcSetFilter('dir',this)">صادر</button></div>
 <div class="dc-seg" role="group" aria-label="المصدر" id="dcSrcSeg"><button data-v="all" aria-pressed="true" onclick="dcSetFilter('src',this)">كل المصادر</button><button data-v="inv" aria-pressed="false" onclick="dcSetFilter('src',this)">فواتير</button><button data-v="vch" aria-pressed="false" onclick="dcSetFilter('src',this)">سندات</button><button data-v="man" aria-pressed="false" onclick="dcSetFilter('src',this)">يدوي</button></div>
 </div>
 <div class="dc-wrap">
 <table class="w-full text-[12.5px] border-collapse" id="cashbox-table">
-<thead><tr><th>الوقت</th><th>العملية</th><th>المصدر</th><th class="dc-n">داخل</th><th class="dc-n">صادر</th><th class="dc-n">الرصيد بعدها</th></tr></thead>
+<thead><tr><th>الوقت</th><th>العملية</th><th>المصدر</th><th class="dc-n">وارد</th><th class="dc-n">صادر</th><th class="dc-n">الرصيد بعدها</th></tr></thead>
 <tbody id="cashbox-table-body"></tbody>
 <tfoot id="dcFoot"></tfoot>
 </table>
@@ -532,7 +532,7 @@ function addExtraRow() {
   row.dataset.dir = 'in';
   row.innerHTML = `
     <div class="flex gap-1 shrink-0">
-      <button type="button" onclick="setExtraDir(${idx},'in')" id="extraDirIn${idx}" class="h-9 px-2 rounded-lg text-[11px] font-semibold border bg-success text-white border-success">داخل</button>
+      <button type="button" onclick="setExtraDir(${idx},'in')" id="extraDirIn${idx}" class="h-9 px-2 rounded-lg text-[11px] font-semibold border bg-success text-white border-success">وارد</button>
       <button type="button" onclick="setExtraDir(${idx},'out')" id="extraDirOut${idx}" class="h-9 px-2 rounded-lg text-[11px] font-semibold border border-outline-variant">خارج</button>
     </div>
     <input class="flex-1 min-w-0 h-9 border border-outline-variant rounded-lg px-2 text-sm font-data-mono" id="extraAmount${idx}" placeholder="المبلغ" type="number" step="0.01" dir="ltr"/>
@@ -561,7 +561,7 @@ function resetExtraRows() {
 function buildLinkOptionsHtml(excludeId) {
   const pool = showFullHistory ? allEntries : todayEntries;
   return pool.filter(e => e.id !== excludeId).map(e => {
-    const dirLabel = e.direction === 'in' ? 'داخل' : 'صادر';
+    const dirLabel = e.direction === 'in' ? 'وارد' : 'صادر';
     return `<option value="${e.id}">${dirLabel} — ${gmEscapeHtml(e.operation_type)} — ${fmt(e.amount)} ${e.currency}</option>`;
   }).join('');
 }
@@ -595,16 +595,16 @@ function dcRenderKpis(bals) {
   const el = document.getElementById('dcKpis');
   // empty drawer: same three tiles as a normal day, so the computer strip isn't one wide card holding a single zero
   if (!bals.length) { el.innerHTML = '<div class="dc-kpi"><small>الدرج</small><b>0.00</b><i>لا يوجد رصيد مسجّل بعد</i></div>'
-    + `<div class="dc-kpi io"><small>داخل اليوم · ${base}</small><b dir="ltr" class="font-data-mono dc-amt-in">+0.00</b><i>0 حركة</i></div>`
+    + `<div class="dc-kpi io"><small>وارد اليوم · ${base}</small><b dir="ltr" class="font-data-mono dc-amt-in">+0.00</b><i>0 حركة</i></div>`
     + `<div class="dc-kpi io"><small>صادر اليوم · ${base}</small><b dir="ltr" class="font-data-mono dc-amt-out">−0.00</b><i>0 حركة</i></div>`; }
   else {
     const sorted = [...bals].sort((a, b) => (b.cur === base) - (a.cur === base)), m = sorted[0];
     const sign = n => (n >= 0 ? '+' : '−') + fmt(Math.abs(n));
     el.innerHTML = sorted.map(({ cur, opening, todayNet, closing, tin, tout }, i) =>
       `<div class="dc-kpi${i === 0 ? ' dark' : ''}"><small>${cur} · الرصيد الحالي</small><b dir="ltr" class="font-data-mono">${fmt(closing)}</b><i>افتتاحي <span class="font-data-mono">${fmt(opening)}</span> · صافي اليوم <span class="font-data-mono" dir="ltr">${sign(todayNet)}</span></i>`
-      + (i === 0 ? `<div class="dc-mini grid grid-cols-3 gap-2 mt-3 text-[11px]"><div>داخل<p dir="ltr" class="font-data-mono font-bold text-[14px] text-right" style="color:#86EFAC">+${fmt(tin)}</p></div><div>صادر<p dir="ltr" class="font-data-mono font-bold text-[14px] text-right" style="color:#FCA5A5">−${fmt(tout)}</p></div><div>صافي اليوم<p dir="ltr" class="font-data-mono font-bold text-[14px] text-right">${sign(todayNet)}</p></div></div>` : '')
+      + (i === 0 ? `<div class="dc-mini grid grid-cols-3 gap-2 mt-3 text-[11px]"><div>وارد<p dir="ltr" class="font-data-mono font-bold text-[14px] text-right" style="color:#86EFAC">+${fmt(tin)}</p></div><div>صادر<p dir="ltr" class="font-data-mono font-bold text-[14px] text-right" style="color:#FCA5A5">−${fmt(tout)}</p></div><div>صافي اليوم<p dir="ltr" class="font-data-mono font-bold text-[14px] text-right">${sign(todayNet)}</p></div></div>` : '')
       + '</div>').join('')
-      + `<div class="dc-kpi io"><small>داخل اليوم · ${m.cur}</small><b dir="ltr" class="font-data-mono dc-amt-in">+${fmt(m.tin)}</b><i>${m.nin} حركة</i></div>`
+      + `<div class="dc-kpi io"><small>وارد اليوم · ${m.cur}</small><b dir="ltr" class="font-data-mono dc-amt-in">+${fmt(m.tin)}</b><i>${m.nin} حركة</i></div>`
       + `<div class="dc-kpi io"><small>صادر اليوم · ${m.cur}</small><b dir="ltr" class="font-data-mono dc-amt-out">−${fmt(m.tout)}</b><i>${m.nout} حركة</i></div>`;
   }
   if (dcIsDesk() && canManageDates) document.getElementById('addFormDate').value = localDateStr(selectedDate);
@@ -849,7 +849,7 @@ function renderAll() {
     const time = gmFormatDateTime(e.created_at, showFullHistory ? { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' } : { hour: '2-digit', minute: '2-digit' });
     // in or out must be clear at a glance (بشار 2026-11-17): a label with an arrow and the sign, in green / red
     const isIn = e.direction === 'in';
-    const money = `<span class="dc-dir">${isIn ? 'داخل' : 'صادر'}<span class="material-symbols-outlined" aria-hidden="true">${isIn ? 'south_west' : 'north_east'}</span></span><span dir="ltr" class="font-data-mono">${isIn ? '+' : '−'}${fmt(amt)}</span> <span class="text-[10px] font-normal ${meta}">${cur}</span>`;
+    const money = `<span class="dc-dir">${isIn ? 'وارد' : 'صادر'}<span class="material-symbols-outlined" aria-hidden="true">${isIn ? 'south_west' : 'north_east'}</span></span><span dir="ltr" class="font-data-mono">${isIn ? '+' : '−'}${fmt(amt)}</span> <span class="text-[10px] font-normal ${meta}">${cur}</span>`;
     const hay = [e.operation_type, dcNote(e), e.staff && e.staff.full_name, src.label, fmt(amt)].join(' ');
     return `<tr class="${bg ? 'dc-linked' : ''}${e.id === dcOpenId ? ' dc-open' : ''}" data-id="${e.id}" data-dir="${e.direction}" data-src="${src.kind}" data-q="${gmEscapeHtml(hay)}" onclick="openEditModal('${e.id}')"${style ? ` style="${style}"` : ''}>
       <td class="dc-t font-data-mono" dir="ltr">${time}</td>
@@ -869,7 +869,7 @@ function renderAll() {
   }).reverse().join('');
   document.getElementById('dcFoot').innerHTML = Object.entries(totals).map(([cur, t]) => `<tr>
       <td colspan="3" class="dc-fl">مجموع ${showFullHistory ? 'كل العمليات' : 'اليوم'} · ${cur} · ${t.n} حركة</td>
-      <td class="dc-n dc-amt-in" data-k="داخل"><span dir="ltr" class="font-data-mono">${fmt(t.tin)}</span></td>
+      <td class="dc-n dc-amt-in" data-k="وارد"><span dir="ltr" class="font-data-mono">${fmt(t.tin)}</span></td>
       <td class="dc-n dc-amt-out" data-k="صادر"><span dir="ltr" class="font-data-mono">${fmt(t.tout)}</span></td>
       <td class="dc-n" data-k="الرصيد">${showFullHistory ? '' : `<span dir="ltr" class="font-data-mono">${fmt(run[cur])}</span>`}</td></tr>`).join('');
   dcApplyFilter();
@@ -1039,7 +1039,7 @@ function openEditModal(id) {
 let autoRowEntry = null;
 function openAutoRow(e) {
   autoRowEntry = e;
-  document.getElementById('autoRowTitle').textContent = (e.direction === 'in' ? 'داخل' : 'صادر') + ' — ' + (e.operation_type || '') + ' — ' + fmt(e.amount) + ' ' + e.currency;
+  document.getElementById('autoRowTitle').textContent = (e.direction === 'in' ? 'وارد' : 'صادر') + ' — ' + (e.operation_type || '') + ' — ' + fmt(e.amount) + ' ' + e.currency;
   const pool = showFullHistory ? allEntries : todayEntries;
   const partner = e.link_group ? pool.find(x => x.id !== e.id && x.link_group === e.link_group) : null;
   const sel = document.getElementById('autoRowLinkSelect');
