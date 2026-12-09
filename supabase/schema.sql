@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict Sj7Z4NQ5mTARerwUkijg1zE0r340afkDdeIIn09URbLkyMhX1kb1xFOjMkoUght
+\restrict uqaxo22e38Rqugl5wHY3U62ZTGA3w3AArP3Z8ERZUauOEELUp5c5SlXAPNQkrEQ
 
 
 SET statement_timeout = 0;
@@ -18980,5 +18980,5 @@ ALTER DEFAULT PRIVILEGES FOR ROLE supabase_admin IN SCHEMA public GRANT ALL ON T
 -- PostgreSQL database dump complete
 --
 
-\unrestrict Sj7Z4NQ5mTARerwUkijg1zE0r340afkDdeIIn09URbLkyMhX1kb1xFOjMkoUght
+\unrestrict uqaxo22e38Rqugl5wHY3U62ZTGA3w3AArP3Z8ERZUauOEELUp5c5SlXAPNQkrEQ
 
