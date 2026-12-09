@@ -1,0 +1,266 @@
+// gm-login-fx.js — motion for the sign-in pages (بشار 2026-12-09). Only looks: it never changes how signing in works.
+//
+//  - the card ([data-gm-fx-card]) is built from gold dust and a laser line that scans it in, top to bottom
+//  - between steps the card turns into drifting gold atoms, then builds again with the next step
+//  - a wrong password / code: a short digital glitch and a red sweep down the screen
+//  - signed in: the card turns to gold atoms, the screen fills with gold light, then the app opens
+//  - fingerprint buttons get a gold fingerprint that breathes, is scanned while the phone reads it,
+//    fills with gold when it is accepted and flashes red when not
+//  - faint gold sparkles drift over the page; the GoldMind logo at the top is left exactly as it is
+//
+// Replaces gm-particle-transition.js on these pages: it defines gmDissolveStepSwap() and gmDissolveNavigate(),
+// which the pages already call, without html2canvas (lighter on weak phones).
+// Everything is skipped for people who turned on "reduce motion", and any failure falls back to a plain swap / navigation.
+(function () {
+  'use strict';
+  var reduce = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+  var GOLD = '255,225,150', RED = '255,90,70';
+
+  var css = [
+    '@property --gmfx-rev{syntax:"<percentage>";inherits:false;initial-value:130%}',
+    '@property --gmfx-ang{syntax:"<angle>";inherits:false;initial-value:0deg}',
+    '[data-gm-fx-card]{position:relative;isolation:isolate}',
+    // a light running round the card's edge
+    '[data-gm-fx-card]::before{content:"";position:absolute;inset:0;border-radius:inherit;padding:1.5px;pointer-events:none;z-index:2;' +
+      'background:conic-gradient(from var(--gmfx-ang),rgba(226,184,74,.12),#FFE9A8 8%,#E2B84A 14%,rgba(226,184,74,.12) 24%,rgba(226,184,74,.12) 70%,#FFE9A8 78%,rgba(226,184,74,.12) 88%);' +
+      '-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;animation:gmfxSpin 4s linear infinite}',
+    '@keyframes gmfxSpin{to{--gmfx-ang:360deg}}',
+    '[data-gm-fx-card].gmfx-scan{-webkit-mask-image:linear-gradient(to bottom,#000 calc(var(--gmfx-rev) - 2%),transparent var(--gmfx-rev));mask-image:linear-gradient(to bottom,#000 calc(var(--gmfx-rev) - 2%),transparent var(--gmfx-rev))}',
+    // wrong password: the card is cut into slices that jump sideways, with a red/blue split
+    '[data-gm-fx-card].gmfx-glitch{animation:gmfxGlitch .42s steps(1) 1}',
+    '@keyframes gmfxGlitch{0%{clip-path:inset(0);filter:drop-shadow(3px 0 0 rgba(255,60,60,.8)) drop-shadow(-3px 0 0 rgba(60,200,255,.7))}' +
+      '15%{clip-path:inset(12% 0 64% 0);transform:translateX(-14px)}30%{clip-path:inset(58% 0 18% 0);transform:translateX(12px)}' +
+      '45%{clip-path:inset(30% 0 40% 0);transform:translateX(-8px);filter:drop-shadow(-4px 0 0 rgba(255,60,60,.8)) drop-shadow(4px 0 0 rgba(60,200,255,.7))}' +
+      '60%{clip-path:inset(0);transform:translateX(6px)}80%{transform:translateX(-3px)}100%{clip-path:inset(0);transform:none;filter:none}}',
+    '.gmfx-sweep{position:fixed;left:0;right:0;height:120px;top:-120px;z-index:70;pointer-events:none;background:linear-gradient(180deg,transparent,rgba(255,70,50,.16),rgba(255,120,90,.5) 52%,rgba(255,70,50,.16),transparent)}',
+    // fingerprint button
+    'html[data-gm-theme] [data-bio-accounts] .gmfx-bio.gmfx-bio,.gmfx-bio.gmfx-bio{background:rgba(3,8,20,.35)!important;background-image:none!important;border:1px solid rgba(226,184,74,.45)!important;color:#F2D27A!important;flex-direction:column!important;gap:6px!important;padding-top:14px!important;padding-bottom:12px!important;box-shadow:none!important}',
+    '.gmfx-fp{position:relative;width:58px;height:58px;overflow:hidden;border-radius:50%}',
+    '.gmfx-fp svg{width:100%;height:100%;display:block;overflow:visible}',
+    '.gmfx-fp path{fill:none;stroke:#E2B84A;stroke-width:1.6;stroke-linecap:round;opacity:.55;transition:stroke .3s,opacity .3s}',
+    '.gmfx-bio:not(.gmfx-busy):not(.gmfx-ok):not(.gmfx-no) .gmfx-fp svg{animation:gmfxBreath 2.2s ease-in-out infinite}',
+    '@keyframes gmfxBreath{0%,100%{opacity:.75;filter:none}50%{opacity:1;filter:drop-shadow(0 0 6px rgba(226,184,74,.7))}}',
+    '.gmfx-fp i{position:absolute;left:0;right:0;height:3px;top:-4px;background:linear-gradient(90deg,transparent,#FFF3C4,transparent);box-shadow:0 0 12px 2px rgba(255,216,119,.8);opacity:0}',
+    '.gmfx-busy .gmfx-fp i{opacity:1;animation:gmfxScanY 1.1s ease-in-out infinite alternate}',
+    '@keyframes gmfxScanY{from{top:-4px}to{top:58px}}',
+    '.gmfx-busy .gmfx-fp path{animation:gmfxRidge 1.1s ease-in-out infinite alternate}',
+    '.gmfx-busy .gmfx-fp path:nth-child(2n){animation-delay:.15s}.gmfx-busy .gmfx-fp path:nth-child(3n){animation-delay:.3s}',
+    '@keyframes gmfxRidge{from{opacity:.4}to{opacity:1;stroke:#FFE9A8}}',
+    '.gmfx-ok .gmfx-fp path{opacity:1;stroke:#FFE9A8;filter:drop-shadow(0 0 4px rgba(255,216,119,.9))}',
+    '.gmfx-no .gmfx-fp path{opacity:1;stroke:#FF6B5E}',
+    '.gmfx-no .gmfx-fp{animation:gmfxShake .45s ease-out 1}',
+    '@keyframes gmfxShake{0%,100%{transform:none}20%{transform:translateX(-7px)}40%{transform:translateX(6px)}60%{transform:translateX(-4px)}80%{transform:translateX(2px)}}'
+  ].join('\n');
+
+  function onReady(fn) { if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', fn); else fn(); }
+  var wait = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
+  function tween(ms, fn, ease) {
+    ease = ease || function (x) { return x; };
+    return new Promise(function (res) {
+      var t0 = performance.now();
+      (function step(n) { var k = Math.min(1, (n - t0) / ms); fn(ease(k)); if (k < 1) requestAnimationFrame(step); else res(); })(t0);
+    });
+  }
+  var easeOut = function (x) { return 1 - Math.pow(1 - x, 3); };
+  var easeInOut = function (x) { return x < .5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2; };
+
+  /* ---------- one full-screen canvas for all the particles ---------- */
+  var cv, cx, W = 0, H = 0, DPR = Math.min(window.devicePixelRatio || 1, 2), P = [], amb = [], laser = null, running = false;
+  function sprite(c) {
+    var o = document.createElement('canvas'); o.width = o.height = 64;
+    var x = o.getContext('2d'), g = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+    g.addColorStop(0, 'rgba(' + c + ',1)'); g.addColorStop(.4, 'rgba(' + c + ',.35)'); g.addColorStop(1, 'rgba(' + c + ',0)');
+    x.fillStyle = g; x.fillRect(0, 0, 64, 64); return o;
+  }
+  var DOT, DOTR;
+  function size() { W = innerWidth; H = innerHeight; cv.width = W * DPR; cv.height = H * DPR; cx.setTransform(DPR, 0, 0, DPR, 0, 0); }
+  function setup() {
+    cv = document.createElement('canvas');
+    cv.setAttribute('aria-hidden', 'true');
+    cv.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:60';
+    document.body.appendChild(cv); cx = cv.getContext('2d'); size(); addEventListener('resize', size);
+    DOT = sprite(GOLD); DOTR = sprite(RED);
+    // faint gold sparkles drifting over the page
+    for (var i = 0; i < 34; i++) amb.push({ x: Math.random(), y: Math.random(), s: Math.random() * 1.4 + .4, p: Math.random() * 7, v: Math.random() * .00012 + .00004 });
+    if (!running) { running = true; requestAnimationFrame(loop); }
+  }
+  function spark(x, y, o) {
+    var p = { x: x, y: y, vx: (Math.random() - .5) * 2, vy: (Math.random() - .5) * 2, g: 0, life: 1, d: .02, s: 1.5, red: false };
+    for (var k in o) p[k] = o[k];
+    P.push(p);
+  }
+  function loop(ms) {
+    if (document.hidden) { requestAnimationFrame(loop); return; }
+    var t = ms / 1000;
+    cx.clearRect(0, 0, W, H);
+    cx.globalCompositeOperation = 'lighter';
+    for (var i = 0; i < amb.length; i++) {
+      var a = amb[i]; a.y -= a.v * 16; if (a.y < -.02) { a.y = 1.02; a.x = Math.random(); }
+      cx.globalAlpha = .18 + .22 * Math.sin(t * 1.3 + a.p);
+      var z = a.s * 6; cx.drawImage(DOT, a.x * W - z / 2, a.y * H - z / 2, z, z);
+    }
+    for (var j = 0; j < P.length; j++) {
+      var p = P[j];
+      if (p.tx !== undefined) { p.x += (p.tx - p.x) * p.k; p.y += (p.ty - p.y) * p.k; }
+      else { p.vy += p.g; p.x += p.vx; p.y += p.vy; p.vx *= .99; }
+      p.life -= p.d;
+      cx.globalAlpha = Math.max(0, Math.min(1, p.life));
+      var s = p.s * 7; cx.drawImage(p.red ? DOTR : DOT, p.x - s / 2, p.y - s / 2, s, s);
+    }
+    P = P.filter(function (p) { return p.life > 0; });
+    if (laser) {
+      cx.globalAlpha = laser.a;
+      var lg = cx.createLinearGradient(laser.x, 0, laser.x + laser.w, 0);
+      lg.addColorStop(0, 'rgba(255,233,168,0)'); lg.addColorStop(.5, 'rgba(255,245,210,1)'); lg.addColorStop(1, 'rgba(255,233,168,0)');
+      cx.fillStyle = lg; cx.fillRect(laser.x - 20, laser.y - 1.2, laser.w + 40, 2.4);
+      cx.globalAlpha = laser.a * .35; cx.fillRect(laser.x - 20, laser.y - 5, laser.w + 40, 10);
+    }
+    cx.globalAlpha = 1; cx.globalCompositeOperation = 'source-over';
+    requestAnimationFrame(loop);
+  }
+
+  function cardOf(el) { return (el && el.closest && el.closest('[data-gm-fx-card]')) || document.querySelector('[data-gm-fx-card]'); }
+  function visible(el) { var r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; }
+
+  /* ---------- 1) build: gold dust gathers on the card's outline, then a laser line scans it in ---------- */
+  function build(card) {
+    if (reduce || !card || !cv) { if (card) card.style.visibility = 'visible'; return Promise.resolve(); }
+    card.classList.add('gmfx-scan'); card.style.setProperty('--gmfx-rev', '-5%'); card.style.visibility = 'visible';
+    var r = card.getBoundingClientRect();
+    for (var i = 0; i < 130; i++) {
+      var side = Math.random() * 4 | 0;
+      var sx = side === 0 ? -20 : side === 1 ? W + 20 : Math.random() * W, sy = side < 2 ? Math.random() * H : side === 2 ? -20 : H + 20;
+      var edge = Math.random() < .6;
+      var ex = edge ? (Math.random() < .5 ? r.left : r.right) : r.left + Math.random() * r.width;
+      var ey = edge ? r.top + Math.random() * r.height : (Math.random() < .5 ? r.top : r.bottom);
+      spark(sx, sy, { tx: ex, ty: ey, k: .06 + Math.random() * .05, d: .016, s: Math.random() * 1.4 + .5 });
+    }
+    return wait(480).then(function () {
+      r = card.getBoundingClientRect();
+      laser = { x: r.left, y: r.top, w: r.width, a: 1 };
+      return tween(600, function (k) {
+        card.style.setProperty('--gmfx-rev', (k * 104 - 2) + '%');
+        laser.y = r.top + k * r.height;
+        if (Math.random() < .9) spark(r.left + Math.random() * r.width, laser.y, { vy: -Math.random() * 1.4, vx: (Math.random() - .5) * 1.6, d: .03, s: 1.1 });
+      }, easeInOut);
+    }).then(function () { return tween(200, function (k) { laser.a = 1 - k; }); })
+      .then(function () { laser = null; card.classList.remove('gmfx-scan'); card.style.removeProperty('--gmfx-rev'); });
+  }
+
+  /* ---------- 2) atoms: the card glows, fades, and hundreds of gold atoms drift softly out of it ---------- */
+  function atomize(card) {
+    if (reduce || !card || !cv || !visible(card)) return Promise.resolve();
+    var r = card.getBoundingClientRect(), mx = r.left + r.width / 2, my = r.top + r.height / 2;
+    var n = Math.min(620, Math.round(r.width * r.height / 90));
+    for (var i = 0; i < n; i++) {
+      var x = r.left + Math.random() * r.width, y = r.top + Math.random() * r.height;
+      var dx = x - mx, dy = y - my, d = Math.hypot(dx, dy) || 1, sp = .35 + Math.random() * 1.25;
+      spark(x, y, { vx: dx / d * sp + (Math.random() - .5) * .5, vy: dy / d * sp + (Math.random() - .5) * .5 - .25, g: -.004,
+        d: .007 + Math.random() * .009, s: Math.random() * 1.1 + .35, life: 1 + Math.random() * .3 });
+    }
+    return tween(520, function (k) {
+      card.style.opacity = String(1 - k);
+      card.style.transform = 'scale(' + (1 + k * .04) + ')';
+      card.style.filter = 'brightness(' + (1 + k * 1.6) + ') blur(' + (k * 4) + 'px)';
+    }, easeOut).then(function () {
+      card.style.visibility = 'hidden';
+      card.style.opacity = ''; card.style.transform = ''; card.style.filter = '';
+      return wait(200);
+    });
+  }
+
+  /* ---------- 3) wrong: glitch, red sweep, a few red sparks ---------- */
+  var lastBad = 0;
+  function bad(card) {
+    if (reduce || !card || !cv || Date.now() - lastBad < 700) return;
+    lastBad = Date.now();
+    card.classList.remove('gmfx-glitch'); void card.offsetWidth; card.classList.add('gmfx-glitch');
+    setTimeout(function () { card.classList.remove('gmfx-glitch'); }, 450);
+    var s = document.createElement('div'); s.className = 'gmfx-sweep'; document.body.appendChild(s);
+    tween(700, function (k) { s.style.top = (-120 + k * (H + 240)) + 'px'; }).then(function () { s.remove(); });
+    var r = card.getBoundingClientRect();
+    for (var i = 0; i < 24; i++) spark(r.left + Math.random() * r.width, r.top + Math.random() * r.height, { red: true, s: 1.2, vx: (Math.random() - .5) * 5, vy: (Math.random() - .5) * 3, d: .04 });
+  }
+
+  /* ---------- 4) signed in: atoms, then gold light over the whole screen ---------- */
+  function flood() {
+    var fl = document.createElement('div');
+    fl.style.cssText = 'position:fixed;inset:0;z-index:80;pointer-events:none;opacity:0;background:radial-gradient(ellipse at 50% 45%,#FFF5CF,#F0CB69 35%,#D9A63A 70%,#A87A20 100%)';
+    document.body.appendChild(fl);
+    return tween(650, function (k) { fl.style.opacity = String(k); }, easeOut);
+  }
+
+  /* ---------- what the pages call ---------- */
+  // step panels inside the same card (login-entry-ar.html)
+  window.gmDissolveStepSwap = function (outgoing, incoming, swapFn) {
+    var card = cardOf(outgoing);
+    if (reduce || !card) { swapFn(); return Promise.resolve(); }
+    return atomize(card).then(function () { swapFn(); return build(card); })
+      .catch(function () { try { swapFn(); } catch (e) { /* already swapped */ } if (card) card.style.visibility = 'visible'; });
+  };
+  // leaving the page: into the app gets the gold light, other sign-in pages just the atoms
+  window.gmDissolveNavigate = function (url) {
+    var go = function () { location.href = url; };
+    if (reduce) { go(); return Promise.resolve(); }
+    var intoApp = !/^login|^auth/.test(String(url));
+    var card = document.querySelector('[data-gm-fx-card]');
+    document.querySelectorAll('.gmfx-busy').forEach(function (b) { b.classList.remove('gmfx-busy'); b.classList.add('gmfx-ok'); });
+    return atomize(card).then(function () { return intoApp ? flood() : null; }).then(go, go);
+  };
+
+  /* ---------- fingerprint buttons: replace the small icon with a gold fingerprint ---------- */
+  var FP = '<svg viewBox="0 0 48 48" aria-hidden="true">' +
+    '<path d="M14 12.5c6-4.6 14-4.6 20 0"/><path d="M10.5 18c7.5-7.2 19.5-7.2 27 0"/>' +
+    '<path d="M13 24c0-6.2 4.9-10.5 11-10.5S35 17.8 35 24v2.5"/><path d="M17 37c-1.4-3-2-6.3-2-10.5C15 21.3 19 18 24 18s9 3.3 9 8.5c0 3-.3 5.6-1.2 8"/>' +
+    '<path d="M21 40c-1.7-3.6-2.5-7.4-2.5-12.5 0-3.2 2.4-5.5 5.5-5.5s5.5 2.3 5.5 5.5c0 4.3-.6 7.8-2 11"/>' +
+    '<path d="M24 26.5c0 5.2.7 9.4 2.4 13"/><path d="M38.5 31c.4-1.6.5-3 .5-4.5"/><path d="M9 29c-.3-1.5-.5-3-.5-4.5"/></svg><i></i>';
+  function dressBio(b) {
+    if (b.classList.contains('gmfx-bio')) return;
+    var icon = b.querySelector('.material-symbols-outlined');
+    if (!icon || icon.textContent.trim() !== 'fingerprint') return;
+    b.classList.add('gmfx-bio');
+    var fp = document.createElement('span'); fp.className = 'gmfx-fp'; fp.innerHTML = FP;
+    icon.replaceWith(fp);
+    b.addEventListener('click', function () { b.classList.remove('gmfx-ok', 'gmfx-no'); b.classList.add('gmfx-busy'); });
+  }
+
+  /* ---------- watch the pages' own error lines to know when something was wrong ---------- */
+  var ERR = '[data-gm-fx-err],[data-bio-error],[id$="FormError"]';
+  function watchErrors() {
+    var mo = new MutationObserver(function (list) {
+      list.forEach(function (m) {
+        var el = m.target;
+        if (m.type === 'childList') {
+          m.addedNodes.forEach(function (n) {
+            if (n.nodeType !== 1) return;
+            if (n.matches && n.matches('button')) dressBio(n);
+            if (n.querySelectorAll) n.querySelectorAll('button').forEach(dressBio);
+          });
+          if (el.nodeType === 1 && el.matches(ERR) && !el.classList.contains('hidden') && el.textContent.trim()) onErr(el);
+          return;
+        }
+        if (el.matches && el.matches(ERR) && !el.classList.contains('hidden') && el.textContent.trim()) onErr(el);
+      });
+    });
+    mo.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
+  }
+  function onErr(el) {
+    var bio = el.matches('[data-bio-error]') && el.closest('[data-bio-login]');
+    document.querySelectorAll('.gmfx-busy').forEach(function (b) {
+      b.classList.remove('gmfx-busy'); b.classList.add('gmfx-no');
+      setTimeout(function () { b.classList.remove('gmfx-no'); }, 1400);
+    });
+    if (!bio) bad(cardOf(el)); // a fingerprint that was not read: only the fingerprint shakes, not the whole card
+  }
+
+  onReady(function () {
+    var st = document.createElement('style'); st.id = 'gm-login-fx'; st.textContent = css; document.head.appendChild(st);
+    document.querySelectorAll('[data-bio-accounts] button').forEach(dressBio);
+    watchErrors();
+    if (reduce) return;
+    setup();
+    var card = document.querySelector('[data-gm-fx-card]');
+    if (card) { card.style.visibility = 'hidden'; requestAnimationFrame(function () { build(card); }); }
+  });
+  window.GMLoginFx = { build: build, atomize: atomize, bad: bad };
+})();
