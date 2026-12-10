@@ -69,7 +69,7 @@
   function sprite(c) {
     var o = document.createElement('canvas'); o.width = o.height = 64;
     var x = o.getContext('2d'), g = x.createRadialGradient(32, 32, 0, 32, 32, 32);
-    g.addColorStop(0, 'rgba(' + c + ',1)'); g.addColorStop(.4, 'rgba(' + c + ',.35)'); g.addColorStop(1, 'rgba(' + c + ',0)');
+    g.addColorStop(0, 'rgba(255,253,240,1)'); g.addColorStop(.18, 'rgba(' + c + ',1)'); g.addColorStop(.45, 'rgba(' + c + ',.4)'); g.addColorStop(1, 'rgba(' + c + ',0)');
     x.fillStyle = g; x.fillRect(0, 0, 64, 64); return o;
   }
   var DOT, DOTR;
@@ -104,7 +104,8 @@
       if (p.tx !== undefined) { p.x += (p.tx - p.x) * p.k; p.y += (p.ty - p.y) * p.k; }
       else { p.vy += p.g; p.x += p.vx; p.y += p.vy; p.vx *= .99; }
       p.life -= p.d;
-      cx.globalAlpha = Math.max(0, Math.min(1, p.life));
+      p.tw = (p.tw || Math.random() * 6) + .35; // twinkle
+      cx.globalAlpha = Math.max(0, Math.min(1, p.life)) * (.7 + .3 * Math.sin(p.tw));
       var s = p.s * 11; cx.drawImage(p.red ? DOTR : DOT, p.x - s / 2, p.y - s / 2, s, s);
     }
     P = P.filter(function (p) { return p.life > 0; });
@@ -151,12 +152,12 @@
   function atomize(card) {
     if (reduce || !card || !cv || !visible(card) || card.style.visibility === 'hidden') return Promise.resolve();
     var r = card.getBoundingClientRect(), mx = r.left + r.width / 2, my = r.top + r.height / 2;
-    var n = Math.min(620, Math.round(r.width * r.height / 90));
+    var n = Math.min(760, Math.round(r.width * r.height / 75));
     for (var i = 0; i < n; i++) {
       var x = r.left + Math.random() * r.width, y = r.top + Math.random() * r.height;
       var dx = x - mx, dy = y - my, d = Math.hypot(dx, dy) || 1, sp = .35 + Math.random() * 1.25;
       spark(x, y, { vx: dx / d * sp + (Math.random() - .5) * .5, vy: dy / d * sp + (Math.random() - .5) * .5 - .25, g: -.004,
-        d: .007 + Math.random() * .009, s: Math.random() * 1.1 + .35, life: 1 + Math.random() * .3 });
+        d: .006 + Math.random() * .008, s: Math.random() * 1.3 + .5, life: 1.1 + Math.random() * .4 });
     }
     // opacity and scale only — no CSS filter: on Android's WebView a filter on a card with backdrop-filter drops the
     // glass for a moment, so the card seemed to vanish, come back and only then turn to atoms (بشار 2026-12-10)

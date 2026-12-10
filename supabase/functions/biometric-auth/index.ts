@@ -9,12 +9,17 @@
 // Optional secret WEBAUTHN_EXTRA_ORIGINS (comma separated) adds origins beside goldmindtech.com.
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
-import * as swa from 'npm:@simplewebauthn/server@14.0.3';
 import { handle } from './core.js';
+
+// The passkey library is only needed by the website's passkey actions: loading it at start-up made every
+// fingerprint sign-in from the Android app wait for it (بشار 2026-12-10: ~5 s per sign-in).
+let swaLoad: Promise<unknown> | null = null;
+const loadSwa = () => (swaLoad ??= import('npm:@simplewebauthn/server@14.0.3'));
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Max-Age': '86400', // the app asks the CORS question once a day, not before every sign-in
 };
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
@@ -112,6 +117,7 @@ Deno.serve(async (req) => {
     }
   }
 
+  const swa = String(body?.action || '').startsWith('passkey') ? await loadSwa() : null;
   const out = await handle({ swa, db, mint, cfg, userId }, body);
   return new Response(JSON.stringify(out.body), { status: out.status, headers: { ...cors, 'Content-Type': 'application/json' } });
 });

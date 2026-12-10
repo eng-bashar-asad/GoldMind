@@ -51,9 +51,12 @@ class Fail extends Error {
 const NEED_LOGIN = () => new Fail(401, 'الجلسة غير صالحة، سجّل الدخول من جديد');
 const NOT_ALLOWED = () => new Fail(403, 'الدخول بالبصمة موقوف لحسابك من إعدادات الشركة. سجّل الدخول بكلمة السر.');
 
+// The permission check and the token run side by side (بشار 2026-12-10: fingerprint sign-in took ~5 s);
+// a token made for someone who is not allowed is never returned and simply expires.
 async function finishLogin(ctx, userId) {
-  if (!(await ctx.db.biometricAllowed(userId))) throw NOT_ALLOWED();
-  return ctx.mint(userId);
+  const [allowed, token] = await Promise.all([ctx.db.biometricAllowed(userId), ctx.mint(userId)]);
+  if (!allowed) throw NOT_ALLOWED();
+  return token;
 }
 
 const actions = {
@@ -158,8 +161,8 @@ const actions = {
     if (!key || !safeEqual(key.secret_hash, await sha256Hex(String(body.secret || '')))) {
       throw new Fail(401, 'البصمة على هذا الجهاز غير مفعّلة أو أُزيلت. سجّل الدخول بكلمة السر ثم فعّلها من جديد.');
     }
-    await ctx.db.touchDeviceKey(key.id);
-    return finishLogin(ctx, key.user_id);
+    const [, token] = await Promise.all([ctx.db.touchDeviceKey(key.id), finishLogin(ctx, key.user_id)]);
+    return token;
   },
 };
 

@@ -78,12 +78,18 @@ body.gm-hero-page { justify-content: flex-start !important; }
   /* the logo starts huge, as if right in front of the screen, and pulls back until it fits the screen */
   body.gm-splash .gm-hero { width: min(100vw, 560px); top: 50%; transform: translate(-50%, -54%); }
   body.gm-splash:not(.gm-splash-go):not(.gm-splash-hold) .gm-hero { opacity: 0; }
-  body.gm-splash.gm-splash-go .gm-hero { animation: gmHeroFade .5s ease-out both; }
-  body.gm-splash.gm-splash-go .gm-hero img { will-change: transform; animation: gmHeroPull 1.6s cubic-bezier(.22,.75,.25,1) both; }
+  /* while it zooms, the frame is the whole screen with no faded edges, so the big picture is only cut by the
+     screen itself — not by a square (بشار 2026-12-10); the zoom ends exactly where the square frame sits */
+  body.gm-splash .gm-hero { transition: none; }
+  body.gm-splash.gm-splash-go .gm-hero { position: fixed; inset: 0; left: 0; top: 0; width: auto; aspect-ratio: auto; transform: none;
+    -webkit-mask-image: none; mask-image: none; animation: gmHeroFade .5s ease-out both; }
+  body.gm-splash.gm-splash-go .gm-hero img { inset: auto; left: 50%; top: 50%; width: min(100vw, 560px); height: auto; aspect-ratio: 1;
+    will-change: transform; animation: gmHeroPull 1.6s cubic-bezier(.22,.75,.25,1) both; }
+  body.gm-splash.gm-splash-go :is(.gm-hero-glow, .gm-hero-shine, .gm-hero-sparks) { display: none; }
   /* the picture zooms inside a screen-sized frame (not the whole frame scaled up): a phone draws this smoothly,
      from the middle of the screen (بشار 2026-12-10: the big scaled frame stuttered and seemed to come from a corner) */
   @keyframes gmHeroFade { from { opacity: 0; } to { opacity: 1; } }
-  @keyframes gmHeroPull { from { transform: scale(2.6); } to { transform: scale(1); } }
+  @keyframes gmHeroPull { from { transform: translate(-50%, -54%) scale(2.6); } to { transform: translate(-50%, -54%) scale(1); } }
   /* the same animation before and after the splash, so the logo does not flash when it moves up */
   body[data-gm-splash] .gm-hero img { animation: gmHeroBreath 14s ease-in-out infinite alternate; }
   body[data-gm-splash]:not(.gm-splash) > main { transition: opacity .5s ease .35s; }
