@@ -41,3 +41,21 @@ test('invoice PDF is not blank (page scrolled down)', async ({ page }) => {
   expect(pdf.dark).toBeGreaterThan(5000); // real text and table lines, not a white page
   expect(pdf.rightDark).toBeGreaterThan(500); // the Arabic (right) side is on the page, not cut off
 });
+
+// Brackets in right-to-left text: flipped by hand only on a canvas that doesn't
+// mirror them itself (otherwise the PDF shows «عليه )مدين(»).
+test('PDF brackets follow the canvas mirroring', async ({ page }) => {
+  await install(page, { db: { stores: [{ id: STORE, name: 'X' }], staff: [{ id: STAFF, user_id: USER, store_id: STORE, role: 'owner', permissions: {} }], user_profiles: [{ id: USER, privacy_accepted_at: '2026-01-01' }] } });
+  await page.goto('/customer-debts-print-ar.html');
+  const out = await page.evaluate(() => {
+    const run = (mirrors) => {
+      gmBracketMirror = mirrors;
+      const d = document.createElement('div'); d.dir = 'rtl'; d.textContent = 'عليه (مدين)'; document.body.appendChild(d);
+      gmPdfArabicFix(d); const t = d.textContent; d.remove(); return t;
+    };
+    return { mirrors: run(true), plain: run(false), detected: (gmBracketMirror = null, gmCanvasMirrorsBrackets()) };
+  });
+  expect(out.mirrors).toBe('عليه (مدين)');
+  expect(out.plain).toBe('عليه )مدين(');
+  expect(out.detected).toBe(true); // Chromium mirrors
+});

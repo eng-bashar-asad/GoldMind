@@ -1280,6 +1280,24 @@ function gmAddCanvasPages(pdf, canvas, firstOnCurrentPage, breaksPx) {
 // ("دانا ملص" → "داناملص") and puts brackets / colons / Latin codes on the wrong side or on top of
 // each other. Giving every word, and the punctuation at its edges, its own <span> makes each box exact.
 // Only call it on a copy that is about to be rendered (an onclone document or the PDF iframe).
+// Does this browser's canvas mirror "(" when drawing right-to-left? Draw it both
+// ways and compare the pixels (checked once).
+var gmBracketMirror = null;
+function gmCanvasMirrorsBrackets() {
+    if (gmBracketMirror !== null) return gmBracketMirror;
+    try {
+        var c = document.createElement('canvas'); c.width = 40; c.height = 40;
+        var x = c.getContext('2d'), draw = function (dir) {
+            x.clearRect(0, 0, 40, 40); x.direction = dir; x.textAlign = 'center'; x.font = '32px sans-serif'; x.fillStyle = '#000';
+            x.fillText('(', 20, 30); return x.getImageData(0, 0, 40, 40).data;
+        };
+        var a = draw('ltr'), b = draw('rtl'), diff = 0;
+        for (var i = 3; i < a.length; i += 4) if (Math.abs(a[i] - b[i]) > 64) diff++;
+        gmBracketMirror = diff > 20;
+    } catch (e) { gmBracketMirror = true; }
+    return gmBracketMirror;
+}
+
 function gmPdfArabicFix(root) {
     if (!root || !root.ownerDocument) return root;
     var doc = root.ownerDocument, AR = /[\u0600-\u06FF]/, list = [];
@@ -1295,7 +1313,10 @@ function gmPdfArabicFix(root) {
         if (!AR.test(t) && /[A-Za-z0-9]/.test(t)) e.dir = 'ltr';
         return e;
     };
-    // a bracket drawn on its own is not mirrored by the canvas, so flip it in right-to-left text
+    // A bracket drawn on its own in right-to-left text: newer canvases mirror it
+    // themselves, older ones don't. Flip it by hand only where this canvas doesn't,
+    // or it ends up reversed — e.g. «عليه )مدين(» in a customer statement.
+    var flip = !gmCanvasMirrorsBrackets();
     var PAIRS = { '(': ')', ')': '(', '[': ']', ']': '[', '{': '}', '}': '{', '<': '>', '>': '<', '«': '»', '»': '«' };
     var mirror = function (t) { return t.replace(/[()[\]{}<>«»]/g, function (c) { return PAIRS[c]; }); };
     list.forEach(function (n) {
@@ -1306,9 +1327,9 @@ function gmPdfArabicFix(root) {
             if (/^\s+$/.test(part)) { f.appendChild(doc.createTextNode(part)); return; }
             var m = part.match(/^([^\p{L}\p{N}]*)([\s\S]*?)([^\p{L}\p{N}]*)$/u);
             if (!m || !m[2]) { f.appendChild(span(part)); return; }
-            if (m[1]) f.appendChild(span(rtl ? mirror(m[1]) : m[1]));
+            if (m[1]) f.appendChild(span(rtl && flip ? mirror(m[1]) : m[1]));
             f.appendChild(span(m[2]));
-            if (m[3]) f.appendChild(span(rtl ? mirror(m[3]) : m[3]));
+            if (m[3]) f.appendChild(span(rtl && flip ? mirror(m[3]) : m[3]));
         });
         n.parentNode.replaceChild(f, n);
     });

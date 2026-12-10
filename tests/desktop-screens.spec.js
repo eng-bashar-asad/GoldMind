@@ -139,7 +139,7 @@ test('PDF export: Arabic words and the brackets at their edges get their own box
   const out = await page.evaluate(() => {
     const d = document.createElement('div'); d.dir = 'rtl';
     d.innerHTML = '<p>كشف الحركة (فترة محددة)</p><p>عربون DEP-000003 — راما</p><p>Plain English text</p>';
-    document.body.appendChild(d); gmPdfArabicFix(d);
+    document.body.appendChild(d); gmBracketMirror = false; gmPdfArabicFix(d); gmBracketMirror = null; // a canvas that doesn't mirror brackets itself
     const r = [...d.querySelectorAll('p')].map(p => [...p.querySelectorAll('span')].map(s => s.textContent));
     d.remove(); return r;
   });
