@@ -1960,8 +1960,7 @@
         if (!__canEditWeights || !isPiece) return gmEscapeHtml(String(shown));
         return `<button type="button" onclick="editCartWeights(${item.cartId}, this)" aria-label="تعديل وزن القطعة ${gmEscapeHtml(item.barcode || '')}" title="اضغط لتعديل الوزن" class="inline-flex flex-col items-end min-h-[40px] px-1 -mx-1 rounded hover:bg-surface-container-high">
             <span class="font-data-mono">${gmEscapeHtml(String(shown))} غ</span>
-            <span class="text-[11px] text-outline font-data-mono">محاسبي ${gmEscapeHtml(String(item.accountingWeight ?? '—'))}</span>
-        </button>`;
+        </button>`; // standing weight only — invoices never show the accounting weight (بشار 2026-12-10)
     }
     // Correct a piece line's standing and accounting weight before the sale is saved.
     // The change is written to the piece at save time (set_piece_weights), not here.
@@ -2097,11 +2096,10 @@
         // totals row under the lines: pieces, gross and accounting gold weight, amount
         const gold = cart.filter(i => i.mode !== 'diamond');
         const gw = gold.reduce((t, i) => t + (Number(i.weight) || 0), 0);
-        const aw = gold.reduce((t, i) => t + (Number(i.accountingWeight ?? i.weight) || 0), 0);
         document.getElementById('cart-foot').innerHTML = (`<tr id="cart-total-row" class="bg-surface-container-high font-semibold">
             <td class="px-3 py-3 font-body-md">المجموع <span class="text-[11px] text-on-surface-variant font-normal">(${cart.length} ${cart.length === 1 ? 'قطعة' : cart.length === 2 ? 'قطعتان' : cart.length <= 10 ? 'قطع' : 'قطعة'})</span></td>
             <td></td>
-            <td class="px-2 py-3 text-left"><div>${gw.toFixed(2)} غ</div>${Math.abs(aw - gw) > 0.004 ? `<div class="text-[11px] text-on-surface-variant font-normal">${aw.toFixed(2)} محاسبي</div>` : ''}</td>
+            <td class="px-2 py-3 text-left"><div>${gw.toFixed(2)} غ</div></td>
             <td class="px-2 py-3 text-left" colspan="2">${totalText}</td>
         </tr>`);
         document.getElementById('grand-total').textContent = totalText;

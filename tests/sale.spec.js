@@ -191,5 +191,5 @@ test('sale cart: a totals row shows pieces, gross and accounting weight', async 
   const row = page.locator('#cart-total-row');
   await expect(row).toContainText('قطعتان');
   await expect(row).toContainText('10.59 غ');
-  await expect(row).toContainText('10.48 محاسبي');
+  await expect(row).not.toContainText('محاسبي'); // invoices show the standing weight only
 });
