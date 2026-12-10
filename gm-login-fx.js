@@ -28,21 +28,21 @@
     '[data-gm-fx-card].gmfx-scan{-webkit-mask-image:linear-gradient(to bottom,#000 calc(var(--gmfx-rev) - 2%),transparent var(--gmfx-rev));mask-image:linear-gradient(to bottom,#000 calc(var(--gmfx-rev) - 2%),transparent var(--gmfx-rev))}',
     // wrong password: the card is cut into slices that jump sideways, with a red/blue split
     '[data-gm-fx-card].gmfx-glitch{animation:gmfxGlitch .42s steps(1) 1}',
-    '@keyframes gmfxGlitch{0%{clip-path:inset(0);filter:drop-shadow(3px 0 0 rgba(255,60,60,.8)) drop-shadow(-3px 0 0 rgba(60,200,255,.7))}' +
+    '@keyframes gmfxGlitch{0%{clip-path:inset(0);box-shadow:3px 0 0 rgba(255,60,60,.8),-3px 0 0 rgba(60,200,255,.7)}' +
       '15%{clip-path:inset(12% 0 64% 0);transform:translateX(-14px)}30%{clip-path:inset(58% 0 18% 0);transform:translateX(12px)}' +
-      '45%{clip-path:inset(30% 0 40% 0);transform:translateX(-8px);filter:drop-shadow(-4px 0 0 rgba(255,60,60,.8)) drop-shadow(4px 0 0 rgba(60,200,255,.7))}' +
-      '60%{clip-path:inset(0);transform:translateX(6px)}80%{transform:translateX(-3px)}100%{clip-path:inset(0);transform:none;filter:none}}',
+      '45%{clip-path:inset(30% 0 40% 0);transform:translateX(-8px);box-shadow:-4px 0 0 rgba(255,60,60,.8),4px 0 0 rgba(60,200,255,.7)}' +
+      '60%{clip-path:inset(0);transform:translateX(6px)}80%{transform:translateX(-3px)}100%{clip-path:inset(0);transform:none}}',
     '.gmfx-sweep{position:fixed;left:0;right:0;height:120px;top:-120px;z-index:70;pointer-events:none;background:linear-gradient(180deg,transparent,rgba(255,70,50,.16),rgba(255,120,90,.5) 52%,rgba(255,70,50,.16),transparent)}',
     // fingerprint button
-    'html[data-gm-theme] [data-bio-accounts] .gmfx-bio.gmfx-bio,.gmfx-bio.gmfx-bio{background:rgba(3,8,20,.35)!important;background-image:none!important;border:1px solid rgba(226,184,74,.45)!important;color:#F2D27A!important;flex-direction:column!important;gap:6px!important;padding-top:14px!important;padding-bottom:12px!important;box-shadow:none!important}',
-    '.gmfx-fp{position:relative;width:58px;height:58px;overflow:hidden;border-radius:50%}',
+    'html[data-gm-theme] [data-bio-accounts] .gmfx-bio.gmfx-bio,.gmfx-bio.gmfx-bio{background:rgba(3,8,20,.35)!important;background-image:none!important;border:1px solid rgba(226,184,74,.45)!important;color:#F2D27A!important;flex-direction:row!important;gap:12px!important;padding-top:8px!important;padding-bottom:8px!important;box-shadow:none!important}',
+    '.gmfx-fp{position:relative;width:42px;height:42px;flex:none;overflow:hidden;border-radius:50%}',
     '.gmfx-fp svg{width:100%;height:100%;display:block;overflow:visible}',
     '.gmfx-fp path{fill:none;stroke:#E2B84A;stroke-width:1.6;stroke-linecap:round;opacity:.55;transition:stroke .3s,opacity .3s}',
     '.gmfx-bio:not(.gmfx-busy):not(.gmfx-ok):not(.gmfx-no) .gmfx-fp svg{animation:gmfxBreath 2.2s ease-in-out infinite}',
     '@keyframes gmfxBreath{0%,100%{opacity:.75;filter:none}50%{opacity:1;filter:drop-shadow(0 0 6px rgba(226,184,74,.7))}}',
     '.gmfx-fp i{position:absolute;left:0;right:0;height:3px;top:-4px;background:linear-gradient(90deg,transparent,#FFF3C4,transparent);box-shadow:0 0 12px 2px rgba(255,216,119,.8);opacity:0}',
     '.gmfx-busy .gmfx-fp i{opacity:1;animation:gmfxScanY 1.1s ease-in-out infinite alternate}',
-    '@keyframes gmfxScanY{from{top:-4px}to{top:58px}}',
+    '@keyframes gmfxScanY{from{top:-4px}to{top:100%}}',
     '.gmfx-busy .gmfx-fp path{animation:gmfxRidge 1.1s ease-in-out infinite alternate}',
     '.gmfx-busy .gmfx-fp path:nth-child(2n){animation-delay:.15s}.gmfx-busy .gmfx-fp path:nth-child(3n){animation-delay:.3s}',
     '@keyframes gmfxRidge{from{opacity:.4}to{opacity:1;stroke:#FFE9A8}}',
@@ -149,7 +149,7 @@
 
   /* ---------- 2) atoms: the card glows, fades, and hundreds of gold atoms drift softly out of it ---------- */
   function atomize(card) {
-    if (reduce || !card || !cv || !visible(card)) return Promise.resolve();
+    if (reduce || !card || !cv || !visible(card) || card.style.visibility === 'hidden') return Promise.resolve();
     var r = card.getBoundingClientRect(), mx = r.left + r.width / 2, my = r.top + r.height / 2;
     var n = Math.min(620, Math.round(r.width * r.height / 90));
     for (var i = 0; i < n; i++) {
@@ -158,13 +158,14 @@
       spark(x, y, { vx: dx / d * sp + (Math.random() - .5) * .5, vy: dy / d * sp + (Math.random() - .5) * .5 - .25, g: -.004,
         d: .007 + Math.random() * .009, s: Math.random() * 1.1 + .35, life: 1 + Math.random() * .3 });
     }
-    return tween(520, function (k) {
+    // opacity and scale only — no CSS filter: on Android's WebView a filter on a card with backdrop-filter drops the
+    // glass for a moment, so the card seemed to vanish, come back and only then turn to atoms (بشار 2026-12-10)
+    return tween(420, function (k) {
       card.style.opacity = String(1 - k);
       card.style.transform = 'scale(' + (1 + k * .04) + ')';
-      card.style.filter = 'brightness(' + (1 + k * 1.6) + ') blur(' + (k * 4) + 'px)';
     }, easeOut).then(function () {
       card.style.visibility = 'hidden';
-      card.style.opacity = ''; card.style.transform = ''; card.style.filter = '';
+      card.style.opacity = ''; card.style.transform = '';
       return wait(200);
     });
   }
@@ -200,6 +201,7 @@
   };
   // leaving the page: into the app gets the gold light, other sign-in pages just the atoms
   window.gmDissolveNavigate = function (url) {
+    stopWaiting();
     var go = function () { location.href = url; };
     if (reduce) { go(); return Promise.resolve(); }
     var intoApp = !/^login|^auth/.test(String(url));
@@ -207,6 +209,29 @@
     document.querySelectorAll('.gmfx-busy').forEach(function (b) { b.classList.remove('gmfx-busy'); b.classList.add('gmfx-ok'); });
     return atomize(card).then(function () { return intoApp ? flood() : null; }).then(go, go);
   };
+
+  /* ---------- the fingerprint was accepted: turn the card to atoms at once, and keep gold dust rising
+     where it was while the account opens over the network (then gmDissolveNavigate brings the gold light) ---------- */
+  var waitTimer = null, waitRect = null;
+  function stopWaiting() { if (waitTimer) { clearInterval(waitTimer); waitTimer = null; } }
+  addEventListener('gm-bio-verified', function () {
+    if (reduce || !cv) return;
+    document.querySelectorAll('.gmfx-busy').forEach(function (b) { b.classList.remove('gmfx-busy'); b.classList.add('gmfx-ok'); });
+    var card = document.querySelector('[data-gm-fx-card]');
+    if (!card || card.style.visibility === 'hidden') return;
+    waitRect = card.getBoundingClientRect();
+    atomize(card).then(function () {
+      if (waitTimer || card.style.visibility !== 'hidden') return;
+      var r = waitRect, mx = r.left + r.width / 2, my = r.top + r.height / 2, n = 0;
+      waitTimer = setInterval(function () {
+        if (++n > 300) { stopWaiting(); return; } // gives up after ~15 s; an error rebuilds the card anyway
+        for (var i = 0; i < 5; i++) {
+          var a = Math.random() * 6.283, d = 20 + Math.random() * 70;
+          spark(mx + Math.cos(a) * d, my + Math.sin(a) * d * .6, { vx: -Math.sin(a) * .6, vy: -.4 - Math.random() * .6, d: .02, s: Math.random() * 1 + .4 });
+        }
+      }, 50);
+    });
+  });
 
   /* ---------- fingerprint buttons: replace the small icon with a gold fingerprint ---------- */
   var FP = '<svg viewBox="0 0 48 48" aria-hidden="true">' +
@@ -250,7 +275,10 @@
       b.classList.remove('gmfx-busy'); b.classList.add('gmfx-no');
       setTimeout(function () { b.classList.remove('gmfx-no'); }, 1400);
     });
-    if (!bio) bad(cardOf(el)); // a fingerprint that was not read: only the fingerprint shakes, not the whole card
+    stopWaiting();
+    var card = cardOf(el);
+    if (card && card.style.visibility === 'hidden') { build(card).then(function () { if (!bio) bad(card); }); return; } // the account did not open after all: bring the card back with the message
+    if (!bio) bad(card); // a fingerprint that was not read: only the fingerprint shakes, not the whole card
   }
 
   onReady(function () {
@@ -260,7 +288,11 @@
     if (reduce) return;
     setup();
     var card = document.querySelector('[data-gm-fx-card]');
-    if (card) { card.style.visibility = 'hidden'; requestAnimationFrame(function () { build(card); }); }
+    if (card) {
+      card.style.visibility = 'hidden';
+      var go = function () { requestAnimationFrame(function () { build(card); }); };
+      if (window.gmSplashPending) addEventListener('gm-splash-done', go, { once: true }); else go();
+    }
   });
   window.GMLoginFx = { build: build, atomize: atomize, bad: bad };
 })();

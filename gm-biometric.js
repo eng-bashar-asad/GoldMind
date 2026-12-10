@@ -50,6 +50,10 @@
     });
   }
 
+  // the fingerprint was accepted: the sign-in pages start their "signed in" motion now, while the account is still
+  // being opened over the network (بشار 2026-12-10: the card sat still for a moment after the fingerprint prompt closed)
+  function verified() { try { window.dispatchEvent(new Event('gm-bio-verified')); } catch (e) { /* old webview */ } }
+
   async function call(body) {
     var res = await goldmindClient.functions.invoke('biometric-auth', { body: body });
     if (!res.error) return res.data;
@@ -157,6 +161,7 @@
             // the fingerprint prompt itself decrypts the key: no prompt, no key
             try {
               cred = await p.getSecureCredentials({ server: server, reason: 'الدخول إلى GoldMind', title: 'تسجيل الدخول', subtitle: acc.label || '', negativeButtonText: 'إلغاء', maxAttempts: 5 });
+              verified();
             } catch (e) {
               if ((e && (e.code || e.errorCode)) == 21) { await GMBio.forgetHere(acc.user_id); throw new Error('تغيّرت البصمات على هذا الجهاز — سجّل الدخول بكلمة السر ثم فعّل البصمة من جديد'); }
               throw e;
@@ -164,6 +169,7 @@
           } else {
             // set up before the protected storage: one more login this way, then the key is moved into it
             await p.verifyIdentity({ reason: 'الدخول إلى GoldMind', title: 'تسجيل الدخول', subtitle: acc.label || '', negativeButtonText: 'إلغاء', maxAttempts: 5 });
+            verified();
             cred = await p.getCredentials({ server: server });
           }
           var tok;
@@ -185,6 +191,7 @@
         var lib = await loadLib();
         var o = await call({ action: 'passkey-login-options' });
         var resp = await lib.startAuthentication({ optionsJSON: o.options });
+        verified();
         var t = await call({ action: 'passkey-login-verify', challenge_id: o.challenge_id, response: resp });
         var user = await startSession(t);
         saveAccount(user.id, null);

@@ -3,7 +3,7 @@
 <meta charset="utf-8"/>
 <link rel="manifest" href="manifest.json"/>
 <link rel="preload" as="image" href="goldmind-hero.jpg" imagesrcset="goldmind-hero.jpg 1024w, goldmind-hero-1536.jpg 1536w, goldmind-hero-2048.jpg 2048w" imagesizes="(min-width: 1024px) and (min-aspect-ratio: 4/3) min(64vw, 104vh), min(100vw, 560px)"/>
-<script src="gm-hero.js?v=4"></script>
+<script src="gm-hero.js?v=5"></script>
 <link rel="apple-touch-icon" href="apple-touch-icon.png"/>
 <meta name="theme-color" content="#020307"/>
 <meta name="mobile-web-app-capable" content="yes"/>
@@ -30,6 +30,18 @@
     }
     @media (prefers-reduced-motion: reduce) {
       .logo-tilt-wrap { animation: none; }
+    }
+    /* phone (بشار 2026-12-10): tighter card so the welcome step sits inside the screen without scrolling */
+    @media (max-width: 1023px) {
+      #wizardCard { padding: 1.1rem 1.15rem !important; }
+      #wizardCard.space-y-6 > :not([hidden]) ~ :not([hidden]) { margin-top: .9rem !important; }
+      #step-start.gap-3 { gap: .6rem !important; }
+      #step-start > .text-center { margin-bottom: 0 !important; }
+      #step-start h2 { font-size: 1.25rem !important; }
+      #step-start h2 + p { margin-top: .2rem !important; }
+      #wizardCard .step-panel button.py-5 { padding-block: .85rem !important; font-size: 1.05rem !important; }
+      #wizardCard [data-bio-login] .my-1 { margin-block: 0 !important; }
+      main > .mb-4.text-center { margin-bottom: .6rem !important; }
     }
     .logo-tilt-inner { width: 100%; height: 100%; position: relative; }
     .logo-tilt-img { width: 100%; height: 100%; display: block; border: 0; pointer-events: none; object-fit: contain; }
@@ -109,10 +121,10 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js" integrity="sha384-TcHRA3zBbn+Lexh5n+Oil4guNPOS3rjNDpGRAN46u/s/mB2IZ50ceC6TYDU2yvgK" crossorigin="anonymous"></script>
 <script src="supabase-config.js?v=69"></script>
 <script src="theme.js?v=118"></script>
-<script src="gm-login-fx.js?v=1"></script>
-<script src="gm-biometric.js?v=3"></script>
+<script src="gm-login-fx.js?v=2"></script>
+<script src="gm-biometric.js?v=4"></script>
 </head>
-<body class="text-white min-h-screen flex flex-col items-center justify-center p-4">
+<body class="text-white min-h-screen flex flex-col items-center justify-center p-4" data-gm-splash>
 
 <main class="relative z-10 w-full max-w-[440px] flex flex-col items-center">
 <div class="mb-4 text-center w-full">
