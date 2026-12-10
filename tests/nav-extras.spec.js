@@ -24,17 +24,14 @@ test('menu look: light glass by default on a computer', async ({ page }) => {
   await expect(page.locator('#gmNav .gn-style button[data-st="light"]')).toHaveAttribute('aria-checked', 'true');
 });
 
-test('favourites: star a page, it shows on top; Ctrl+K finds pages, customers and a barcode', async ({ page }) => {
+test('menu: «المخزن» pinned on top, no favourites or glass switch; Ctrl+K finds pages, customers and a barcode', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await install(page, { db });
   await page.goto('/inventory-list-ar.html');
-  const favs = page.locator('#gmNav .gn-favlist a.gn-a');
-  await expect(favs).toHaveCount(3);
-  await page.click('#gmNav .gn-favedit');
-  await page.click('#gmNav .gn-h:has-text("المالية")');
-  await page.click('#gmNav .gn-g a.gn-a[href="gold-price-ar.html"] .gn-star');
-  await expect(favs).toHaveCount(4);
-  await expect(page.locator('#gmNav .gn-favlist')).toContainText('سعر الذهب');
+  const pinned = page.locator('#gmNav .gn-favlist a.gn-a');
+  await expect(pinned).toHaveCount(1);
+  await expect(pinned).toHaveAttribute('href', 'inventory-list-ar.html');
+  await expect(page.locator('#gmNav .gn-star, #gmNav .gn-favedit, #gmNav .gn-pages')).toHaveCount(0);
 
   await page.keyboard.press('Control+k');
   const pal = page.locator('.gm-pal-ov');
@@ -50,18 +47,12 @@ test('favourites: star a page, it shows on top; Ctrl+K finds pages, customers an
   await expect(pal).not.toHaveClass(/open/);
 });
 
-test('glass pages: on by default with the emblem background; «عادية» turns them off and is kept', async ({ page }) => {
+test('glass pages: on by default with the emblem background', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await install(page, { db });
   await page.goto('/inventory-list-ar.html');
   await expect(page.locator('html')).toHaveClass(/gm-glass/);
   await expect(page.locator('#gmGlassBg svg').first()).toBeAttached();
-  await page.evaluate(() => openNavDrawer());
-  await page.click('#gmNav .gn-pages button[data-gl="0"]');
-  await expect(page.locator('html')).not.toHaveClass(/gm-glass/);
-  await page.reload();
-  await expect(page.locator('html')).not.toHaveClass(/gm-glass/);
-  await expect(page.locator('#gmNav .gn-pages button[data-gl="0"]')).toHaveAttribute('aria-checked', 'true');
 });
 
 test('test browsers: glass colours stay, blur and motion are off', async ({ page }) => {

@@ -122,11 +122,11 @@
     .gm-nav-btn .material-symbols-outlined{font-size:22px}
     body.gm-nav-open{overflow:hidden}
     /* menu look (Bashar 2026-11-02): dark, or light glass; chosen at the top of the menu, kept per device */
-    #gmNav .gn-style{display:flex;gap:4px;margin:0 14px 8px;padding:4px;border-radius:14px;background:#2A251C}
-    #gmNav .gn-style button{flex:1;min-height:38px;border:0;border-radius:10px;background:transparent;color:#BFB39A;font:inherit;font-size:13px;font-weight:700;display:flex;align-items:center;justify-content:center;gap:6px;cursor:pointer}
+    #gmNav .gn-style{display:flex;gap:3px;margin:0 14px 6px;padding:3px;border-radius:12px;background:#2A251C}
+    #gmNav .gn-style button{flex:1;min-height:30px;border:0;border-radius:10px;background:transparent;color:#BFB39A;font:inherit;font-size:13px;font-weight:700;display:flex;align-items:center;justify-content:center;gap:6px;cursor:pointer}
     #gmNav .gn-style button .material-symbols-outlined{font-size:18px}
     #gmNav .gn-style button[aria-checked="true"]{background:#D9B45A;color:#17140F}
-    #gmNav .gn-search{display:flex;align-items:center;gap:8px;margin:0 14px 6px;min-height:44px;padding:0 12px;border-radius:14px;border:1px solid #3a3226;background:#2A251C;color:#BFB39A;font:inherit;font-size:13.5px;cursor:pointer;text-align:start;width:calc(100% - 28px)}
+    #gmNav .gn-search{display:flex;align-items:center;gap:8px;margin:0 14px 6px;min-height:36px;padding:0 12px;border-radius:12px;border:1px solid #3a3226;background:#2A251C;color:#BFB39A;font:inherit;font-size:13.5px;cursor:pointer;text-align:start;width:calc(100% - 28px)}
     #gmNav .gn-search .gn-st{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
     #gmNav kbd,.gm-pal kbd{font:inherit;font-size:11px;border-radius:6px;padding:2px 6px;background:#3a3226;color:#E9CF8B;direction:ltr;white-space:nowrap}
     #gmNav .gn-sec{display:flex;align-items:center;justify-content:space-between;font-size:11.5px;font-weight:700;color:#8C8270;padding:8px 22px 2px}
@@ -623,6 +623,7 @@
   // ---- Menu extras (Bashar 2026-11-02): light/dark look, favourites, search (Ctrl+K), badges, who/branch card ----
   var STYLE_KEY = 'gm_nav_style', FAV_KEY = 'gm_nav_favs';
   var FAV_DEFAULT = ['new-sale-ar.html', 'daily-cashbox-ar.html', 'inventory-list-ar.html'];
+  var PINNED = ['inventory-list-ar.html']; // shown at the top of the menu, under the assistant
   function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
   function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* private mode */ } }
   function isDesk() { return !!(window.matchMedia && matchMedia('(min-width:1024px)').matches); }
@@ -641,13 +642,12 @@
   function favs() { try { var f = JSON.parse(lsGet(FAV_KEY) || 'null'); if (Array.isArray(f)) return f; } catch (e) { /* ignore */ } return FAV_DEFAULT.slice(); }
   function linkHtml(x, fav) {
     return '<a class="gn-a' + (fav ? ' gn-fav' : '') + (x[0] === page ? ' here' : '') + '" href="' + x[0] + '"' + (x[3] ? ' data-nav-perm="' + x[3] + '"' : '') + '><span class="material-symbols-outlined">' + x[1] + '</span><span>' + esc(x[2]) + '</span>'
-      + (x[0] === '#tz' || x[0] === '#assistant' ? '' : '<button type="button" class="gn-star" data-href="' + x[0] + '" aria-label="إضافة إلى المفضّلة أو إزالتها"><span class="material-symbols-outlined">star</span></button>') + '</a>';
+      + '</a>';
   }
   function renderFavs() {
     var d = document.getElementById('gmNav'); if (!d) return;
-    var list = favs().map(linkDef).filter(Boolean);
-    d.querySelector('.gn-favlist').innerHTML = list.length ? list.map(function (x) { return linkHtml(x, true); }).join('')
-      : '<div class="gn-favempty">اضغط «تعديل» ثم النجمة بجانب أي صفحة لتثبيتها هنا.</div>';
+    var list = PINNED.map(linkDef).filter(Boolean);
+    d.querySelector('.gn-favlist').innerHTML = list.map(function (x) { return linkHtml(x, true); }).join('');
     var f = favs();
     d.querySelectorAll('.gn-star').forEach(function (b) {
       var on = f.indexOf(b.dataset.href) !== -1;
@@ -905,11 +905,11 @@
     var d = document.createElement('aside'); d.id = 'gmNav'; d.setAttribute('aria-label', 'القائمة'); d.setAttribute('aria-hidden', 'true');
     var html = '<div class="gn-head"><b>GoldMind</b><button type="button" class="gn-mini" aria-label="تصغير القائمة" title="تصغير / توسيع القائمة"><span class="material-symbols-outlined">dock_to_left</span></button><button type="button" class="gn-x" aria-label="إغلاق القائمة"><span class="material-symbols-outlined">close</span></button></div>'
       + '<div class="gn-style" role="radiogroup" aria-label="شكل القائمة"><button type="button" role="radio" data-st="light"><span class="material-symbols-outlined">light_mode</span>فاتحة</button><button type="button" role="radio" data-st="dark"><span class="material-symbols-outlined">dark_mode</span>غامقة</button></div>'
-      + '<div class="gn-pages"><span>الصفحات</span><div class="gn-style" role="radiogroup" aria-label="شكل الصفحات"><button type="button" role="radio" data-gl="1">زجاجية</button><button type="button" role="radio" data-gl="0">عادية</button></div></div>'
       + '<button type="button" class="gn-search" aria-label="بحث (Ctrl+K)"><span class="material-symbols-outlined">search</span><span class="gn-st">ابحث عن صفحة أو عميل أو باركود…</span><kbd>Ctrl K</kbd></button><nav>'
       // in-app support assistant (gm-assistant.js): pinned on top, no floating button over the pages
       + linkHtml(['#assistant', 'smart_toy', 'مساعد GoldMind'], false)
-      + '<div class="gn-sec"><span>المفضّلة</span><button type="button" class="gn-favedit">تعديل</button></div><div class="gn-favlist"></div><div class="gn-sec"><span>كل الصفحات</span></div>';
+      // «المخزن» pinned right under the assistant (بشار 2026-12-10: the favourites list with its stars is gone)
+      + '<div class="gn-favlist"></div>';
     GROUPS.forEach(function (g) {
       var here = g.l.some(function (x) { return x[0] === page; });
       html += '<div class="gn-g' + (here ? ' open here-g' : '') + '"><button type="button" class="gn-h" aria-expanded="' + here + '"><span class="material-symbols-outlined gn-ic">' + g.i + '</span><span>' + esc(g.t) + '</span><span class="material-symbols-outlined gn-chev">expand_more</span></button><div class="gn-b"><div>';
@@ -923,13 +923,8 @@
     document.body.appendChild(ov); document.body.appendChild(d);
     applyStyle(navStyle());
     applyGlass(glassOn());
-    d.querySelectorAll('.gn-pages button').forEach(function (b) { b.addEventListener('click', function () { lsSet(GLASS_KEY, b.dataset.gl); applyGlass(b.dataset.gl === '1'); }); });
     d.querySelectorAll('.gn-style button[data-st]').forEach(function (b) { b.addEventListener('click', function () { lsSet(STYLE_KEY, b.dataset.st); applyStyle(b.dataset.st); }); });
     d.querySelector('.gn-search').addEventListener('click', palOpen);
-    d.querySelector('.gn-favedit').addEventListener('click', function () {
-      var on = d.classList.toggle('gn-editing');
-      this.textContent = on ? 'تم' : 'تعديل';
-    });
     // the star sits inside the link: it must not follow it
     d.addEventListener('click', function (e) {
       var st = e.target.closest && e.target.closest('.gn-star');

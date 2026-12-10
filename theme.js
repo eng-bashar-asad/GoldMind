@@ -1742,7 +1742,7 @@ function gmHardwareBack() {
 (function () {
   if (window.GM_NAV_DISABLED || document.querySelector('script[src^="gm-nav.js"]')) return;
   var sc = document.createElement('script');
-  sc.src = 'gm-nav.js?v=35';
+  sc.src = 'gm-nav.js?v=36';
   document.head.appendChild(sc);
 })();
 

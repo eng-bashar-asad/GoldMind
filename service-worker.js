@@ -1,4 +1,4 @@
-const CACHE_NAME = 'goldmind-shell-v528';
+const CACHE_NAME = 'goldmind-shell-v529';
 // Inside the installed app (Capacitor serves the bundled files from https://localhost) the files are
 // already on the phone, and this worker survives an app update: it kept serving the PREVIOUS version's
 // cached theme.js / build-info.json on the first launch after updating, so the update bar came back
@@ -12,7 +12,7 @@ const SHELL_ASSETS = [
   './icon-192.png',
   './icon-512.png',
   './supabase-config.js?v=68',
-  './theme.js?v=118',
+  './theme.js?v=119',
   './gm-invoice-edit.js?v=9',
   './index-ar.html',
   './new-sale-ar.html',
@@ -32,7 +32,7 @@ const SHELL_ASSETS = [
   './gm-profit.js?v=7',
   './gm-gold-loss.js?v=1',
   './gm-report.js?v=4',
-  './gm-nav.js?v=35'
+  './gm-nav.js?v=36'
 ];
 // Versioned libraries and fonts from these CDNs are safe to keep offline.
 // Supabase itself is NEVER cached here (live data must always be fresh; the
