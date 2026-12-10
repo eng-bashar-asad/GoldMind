@@ -78,12 +78,12 @@ body.gm-hero-page { justify-content: flex-start !important; }
   /* the logo starts huge, as if right in front of the screen, and pulls back until it fits the screen */
   body.gm-splash .gm-hero { width: min(100vw, 560px); top: 50%; transform: translate(-50%, -54%); }
   body.gm-splash:not(.gm-splash-go):not(.gm-splash-hold) .gm-hero { opacity: 0; }
-  body.gm-splash.gm-splash-go .gm-hero { animation: gmHeroPull 2.4s cubic-bezier(.22,.75,.25,1) both; }
-  @keyframes gmHeroPull {
-    0% { transform: translate(-50%, -54%) scale(5); opacity: 0; filter: blur(14px) brightness(1.8); }
-    25% { opacity: 1; }
-    60% { filter: blur(0) brightness(1.15); }
-    100% { transform: translate(-50%, -54%) scale(1); opacity: 1; filter: none; } }
+  body.gm-splash.gm-splash-go .gm-hero { animation: gmHeroFade .5s ease-out both; }
+  body.gm-splash.gm-splash-go .gm-hero img { will-change: transform; animation: gmHeroPull 1.6s cubic-bezier(.22,.75,.25,1) both; }
+  /* the picture zooms inside a screen-sized frame (not the whole frame scaled up): a phone draws this smoothly,
+     from the middle of the screen (بشار 2026-12-10: the big scaled frame stuttered and seemed to come from a corner) */
+  @keyframes gmHeroFade { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes gmHeroPull { from { transform: scale(2.6); } to { transform: scale(1); } }
   /* the same animation before and after the splash, so the logo does not flash when it moves up */
   body[data-gm-splash] .gm-hero img { animation: gmHeroBreath 14s ease-in-out infinite alternate; }
   body[data-gm-splash]:not(.gm-splash) > main { transition: opacity .5s ease .35s; }
@@ -132,7 +132,7 @@ body.gm-hero-page { justify-content: flex-start !important; }
           b.classList.remove('gm-splash', 'gm-splash-hold');
           setTimeout(function () { window.gmSplashPending = false; window.dispatchEvent(new Event('gm-splash-done')); }, 650);
         }); });
-      }, 3000);
+      }, 2100);
     }
     if (img && !img.complete) { img.addEventListener('load', go, { once: true }); img.addEventListener('error', go, { once: true }); setTimeout(go, 2500); }
     else go();

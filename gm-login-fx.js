@@ -105,15 +105,15 @@
       else { p.vy += p.g; p.x += p.vx; p.y += p.vy; p.vx *= .99; }
       p.life -= p.d;
       cx.globalAlpha = Math.max(0, Math.min(1, p.life));
-      var s = p.s * 7; cx.drawImage(p.red ? DOTR : DOT, p.x - s / 2, p.y - s / 2, s, s);
+      var s = p.s * 11; cx.drawImage(p.red ? DOTR : DOT, p.x - s / 2, p.y - s / 2, s, s);
     }
     P = P.filter(function (p) { return p.life > 0; });
     if (laser) {
       cx.globalAlpha = laser.a;
       var lg = cx.createLinearGradient(laser.x, 0, laser.x + laser.w, 0);
       lg.addColorStop(0, 'rgba(255,233,168,0)'); lg.addColorStop(.5, 'rgba(255,245,210,1)'); lg.addColorStop(1, 'rgba(255,233,168,0)');
-      cx.fillStyle = lg; cx.fillRect(laser.x - 20, laser.y - 1.2, laser.w + 40, 2.4);
-      cx.globalAlpha = laser.a * .35; cx.fillRect(laser.x - 20, laser.y - 5, laser.w + 40, 10);
+      cx.fillStyle = lg; cx.fillRect(laser.x - 20, laser.y - 1.5, laser.w + 40, 3);
+      cx.globalAlpha = laser.a * .45; cx.fillRect(laser.x - 20, laser.y - 7, laser.w + 40, 14);
     }
     cx.globalAlpha = 1; cx.globalCompositeOperation = 'source-over';
     requestAnimationFrame(loop);
@@ -124,8 +124,8 @@
 
   /* ---------- 1) build: gold dust gathers on the card's outline, then a laser line scans it in ---------- */
   function build(card) {
-    if (reduce || !card || !cv) { if (card) card.style.visibility = 'visible'; return Promise.resolve(); }
-    card.classList.add('gmfx-scan'); card.style.setProperty('--gmfx-rev', '-5%'); card.style.visibility = 'visible';
+    if (reduce || !card || !cv) { if (card) { card.style.visibility = 'visible'; card.style.opacity = ''; } return Promise.resolve(); }
+    card.classList.add('gmfx-scan'); card.style.setProperty('--gmfx-rev', '-5%'); card.style.opacity = ''; card.style.visibility = 'visible';
     var r = card.getBoundingClientRect();
     for (var i = 0; i < 130; i++) {
       var side = Math.random() * 4 | 0;
@@ -164,8 +164,10 @@
       card.style.opacity = String(1 - k);
       card.style.transform = 'scale(' + (1 + k * .04) + ')';
     }, easeOut).then(function () {
+      // stays at opacity 0 while hidden: the page's buttons fade their own visibility over 200 ms, so putting the
+      // opacity back here showed them for a moment before they went (بشار 2026-12-10); build() restores it
       card.style.visibility = 'hidden';
-      card.style.opacity = ''; card.style.transform = '';
+      card.style.transform = '';
       return wait(200);
     });
   }
@@ -197,7 +199,7 @@
     var card = cardOf(outgoing);
     if (reduce || !card) { swapFn(); return Promise.resolve(); }
     return atomize(card).then(function () { swapFn(); return build(card); })
-      .catch(function () { try { swapFn(); } catch (e) { /* already swapped */ } if (card) card.style.visibility = 'visible'; });
+      .catch(function () { try { swapFn(); } catch (e) { /* already swapped */ } if (card) { card.style.visibility = 'visible'; card.style.opacity = ''; } });
   };
   // leaving the page: into the app gets the gold light, other sign-in pages just the atoms
   window.gmDissolveNavigate = function (url) {

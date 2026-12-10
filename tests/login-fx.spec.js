@@ -50,3 +50,24 @@ test('reduce motion: the card shows at once, no effects layer', async ({ page })
   await page.click('text=دخول باسم المستخدم وكلمة السر');
   await expect(page.locator('#step-quick')).not.toHaveClass(/\bhidden\b/);
 });
+
+// بشار 2026-12-10: after the fingerprint the card faded, then its buttons flashed back for a moment (they fade their
+// own visibility over 200 ms). The card must stay fully transparent while it is hidden.
+test('accepted fingerprint: the card turns to atoms with no flash of its buttons', async ({ page }) => {
+  // real Tailwind: the flash came from its transition-all on the buttons
+  await install(page, { generic: true, realCdn: true });
+  await page.goto('/login-entry-ar.html');
+  await expect.poll(() => cardHidden(page), { timeout: 4000 }).toBe(false);
+  const flashed = await page.evaluate(() => new Promise((res) => {
+    const c = document.querySelector('[data-gm-fx-card]'), b = c.querySelector('button');
+    let bad = false; const t0 = performance.now();
+    dispatchEvent(new Event('gm-bio-verified'));
+    (function tick() {
+      const cs = getComputedStyle(c);
+      if (cs.visibility === 'hidden' && getComputedStyle(b).visibility === 'visible' && +cs.opacity > 0.05) bad = true;
+      performance.now() - t0 < 1200 ? requestAnimationFrame(tick) : res(bad);
+    })();
+  }));
+  expect(flashed).toBe(false);
+  expect(await cardHidden(page)).toBe(true);
+});
