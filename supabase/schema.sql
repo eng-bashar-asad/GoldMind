@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict qV8yzviqzqbymleSAt8xm9ZDxjMHOk42JqKGghPabkv0JRgSFKS6vQRTroPacPM
+\restrict gVF7qRnVh2hl1IhRnC6DdF6zncfRmN0MnD7iBlDpZTlXzj7ghoDUAP2kH9s1iky
 
 
 SET statement_timeout = 0;
@@ -2239,6 +2239,38 @@ begin
             inv.invoice_number || ' — مدفوعة من عربون سابق', me, g);
   end if;
 end $$;
+
+
+--
+-- Name: gm_dispatch_workflow(text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gm_dispatch_workflow(p_workflow text) RETURNS bigint
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare
+  v_token text;
+begin
+  if p_workflow not in ('build-apk.yml', 'db-backup.yml') then
+    raise exception 'workflow not allowed: %', p_workflow;
+  end if;
+  select decrypted_secret into v_token from vault.decrypted_secrets where name = 'github_dispatch_token' limit 1;
+  if v_token is null then
+    raise exception 'github_dispatch_token missing in Vault';
+  end if;
+  return net.http_post(
+    url := 'https://api.github.com/repos/eng-bashar-asad/GoldMind/actions/workflows/' || p_workflow || '/dispatches',
+    body := jsonb_build_object('ref', 'main', 'inputs', jsonb_build_object('nightly', 'true')),
+    headers := jsonb_build_object(
+      'Authorization', 'Bearer ' || v_token,
+      'Accept', 'application/vnd.github+json',
+      'X-GitHub-Api-Version', '2022-11-28',
+      'User-Agent', 'goldmind-nightly',
+      'Content-Type', 'application/json'),
+    timeout_milliseconds := 15000);
+end;
+$$;
 
 
 --
@@ -16615,6 +16647,14 @@ GRANT ALL ON FUNCTION public.gm_deposit_sale_to_daily(p_invoice uuid, p_customer
 
 
 --
+-- Name: FUNCTION gm_dispatch_workflow(p_workflow text); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gm_dispatch_workflow(p_workflow text) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.gm_dispatch_workflow(p_workflow text) TO service_role;
+
+
+--
 -- Name: FUNCTION gm_draw_for_piece(p_piece uuid, p_store uuid, p_box text, p_lot uuid, p_grams numeric); Type: ACL; Schema: public; Owner: -
 --
 
@@ -18980,5 +19020,5 @@ ALTER DEFAULT PRIVILEGES FOR ROLE supabase_admin IN SCHEMA public GRANT ALL ON T
 -- PostgreSQL database dump complete
 --
 
-\unrestrict qV8yzviqzqbymleSAt8xm9ZDxjMHOk42JqKGghPabkv0JRgSFKS6vQRTroPacPM
+\unrestrict gVF7qRnVh2hl1IhRnC6DdF6zncfRmN0MnD7iBlDpZTlXzj7ghoDUAP2kH9s1iky
 
