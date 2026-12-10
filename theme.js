@@ -848,6 +848,10 @@ GOLDMIND_THEMES['navy-gold'].vars = Object.assign({}, GOLDMIND_THEMES['black-mar
 })();
 
 function goldmindApplyTheme(name) {
+  // printed statements, invoices and vouchers keep the main (default) look whatever theme is chosen
+  // (<html data-gm-theme-lock="warm-ingot">, بشار 2026-12-10); the user's choice is left as it is
+  const lock = document.documentElement.getAttribute('data-gm-theme-lock');
+  if (lock) name = lock;
   const theme = GOLDMIND_THEMES[name] || GOLDMIND_THEMES['warm-ingot'];
   const root = document.documentElement;
   // clear variables only another theme sets (e.g. the marble theme's brighter inks), then set this theme's
@@ -865,7 +869,7 @@ function goldmindApplyTheme(name) {
   root.classList.toggle('gm-light-canvas', !!theme.lightCanvas);
   root.classList.toggle('gm-shimmer', !!theme.shimmer);
   if (theme.shimmer) gmEnsureShimmerStyle();
-  localStorage.setItem('goldmind_theme', GOLDMIND_THEMES[name] ? name : 'warm-ingot'); // a removed theme (e.g. the brown «الملكي») falls back to the default
+  if (!lock) localStorage.setItem('goldmind_theme', GOLDMIND_THEMES[name] ? name : 'warm-ingot'); // a removed theme (e.g. the brown «الملكي») falls back to the default
 }
 
 // "غروب الذهب" and "مجرة منتصف الليل" pair their palette with a subtle
