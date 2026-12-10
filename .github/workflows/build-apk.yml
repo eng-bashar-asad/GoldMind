@@ -24,7 +24,15 @@ on:
   schedule:
     - cron: '41 22 * * *'
     - cron: '23 5 * * *'
-  workflow_dispatch: {}
+  # Supabase (pg_cron job gm-nightly-apk, 02:50 Dubai) also starts this every night with nightly=true, because
+  # GitHub skipped every schedule on 8-10 Dec 2026. nightly=true behaves like the schedule: it builds only if
+  # the app's files changed, so a night where both fire still gives one update. By hand (no input) = always builds.
+  workflow_dispatch:
+    inputs:
+      nightly:
+        description: 'Started by the nightly timer (build only if the app changed)'
+        required: false
+        default: 'false'
 
 # Multiple pushes landing close together (e.g. several files updated in a
 # row) used to trigger several of these builds running fully in parallel.
@@ -70,7 +78,7 @@ jobs:
               echo "changed=false" >> "$GITHUB_OUTPUT"; exit 0
             fi
           fi
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ "$CONTENT" != "$RELEASED" ]; then
+          if { [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.nightly }}" != "true" ]; } || [ "$CONTENT" != "$RELEASED" ]; then
             echo "changed=true" >> "$GITHUB_OUTPUT"
           else
             echo "changed=false" >> "$GITHUB_OUTPUT"

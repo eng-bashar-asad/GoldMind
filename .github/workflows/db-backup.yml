@@ -18,7 +18,14 @@ on:
     # GitHub runs schedules late or drops them when busy (the night of 8 Dec never ran):
     # a second try at 09:29 Dubai backs up only if no backup succeeded in the night.
     - cron: '29 5 * * *'
+  # Supabase (pg_cron job gm-nightly-backup, 02:55 Dubai) also starts this every night with nightly=true;
+  # like the morning retry it backs up only if no backup succeeded in the last 10 hours.
   workflow_dispatch:
+    inputs:
+      nightly:
+        description: 'Started by the nightly timer (skip if a backup already ran tonight)'
+        required: false
+        default: 'false'
   push: # also run right after this file changes, to prove it works
     branches: [main]
     paths: ['.github/workflows/db-backup.yml']
@@ -43,7 +50,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           RUN=true
-          if [ "${{ github.event.schedule }}" = "29 5 * * *" ]; then
+          if [ "${{ github.event.schedule }}" = "29 5 * * *" ] || [ "${{ inputs.nightly }}" = "true" ] || [ "${{ github.event_name }}" = "push" ]; then
             SINCE=$(date -u -d '-10 hours' +%Y-%m-%dT%H:%M:%SZ)
             DONE=$(gh api "repos/${{ github.repository }}/actions/workflows/db-backup.yml/runs?status=success&created=>$SINCE" -q '.total_count' 2>/dev/null || echo 0)
             if [ "${DONE:-0}" -gt 0 ]; then RUN=false; echo "a backup already succeeded since $SINCE"; fi
