@@ -293,12 +293,10 @@
     var card = document.querySelector('[data-gm-fx-card]');
     document.querySelectorAll('.gmfx-busy').forEach(function (b) { b.classList.remove('gmfx-busy'); b.classList.add('gmfx-ok'); });
     if (!intoApp) return atomize(card).then(go, go);
-    // into the app: the candles (already running if the fingerprint started them), then into the logo, then gold light
-    var shown = cand ? Promise.resolve(cand.t0) : startLoading(card).then(function () { return cand ? cand.t0 : 0; });
-    return shown.then(function (t0) {
-      var left = 1.05 - (performance.now() / 1000 - (t0 || 0)); // let the candles stand before they go
-      return t0 && left > 0 ? wait(left * 1000) : null;
-    }).then(finishLoading).then(flood).then(go, go);
+    // into the app. The candles never add time (بشار 2026-12-11): they only fill a wait that is already there
+    // (after the fingerprint); here they are drawn into the logo while the gold light comes up, not before it
+    if (cand) { finishLoading(); return flood().then(go, go); }
+    return atomize(card).then(flood).then(go, go);
   };
 
   /* ---------- the fingerprint was accepted: the card pours into the gold candles at once, and they keep going while

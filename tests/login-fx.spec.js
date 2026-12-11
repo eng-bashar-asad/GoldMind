@@ -101,3 +101,18 @@ test('light marble on a phone: logo medallion, no welcome line over the logo', a
   const radius = await page.$eval('.gm-hero', (h) => getComputedStyle(h).borderTopLeftRadius);
   expect(radius).toBe('30px');
 });
+
+// بشار 2026-12-11: the candles must never make signing in slower — with them running, going into the app takes
+// no longer than the gold light alone (650 ms)
+test('candles never delay going into the app', async ({ page }) => {
+  await install(page, { generic: true });
+  await page.route('**/index-ar.html*', (r) => r.fulfill({ contentType: 'text/html', body: '<body></body>' }));
+  await page.goto('/login-entry-ar.html');
+  await expect.poll(() => cardHidden(page), { timeout: 4000 }).toBe(false);
+  await page.evaluate(() => dispatchEvent(new Event('gm-bio-verified')));
+  await expect.poll(() => page.evaluate(() => GMLoginFx.loading()), { timeout: 2000 }).toBe(true);
+  await page.waitForTimeout(500);
+  const t0 = Date.now();
+  await Promise.all([page.waitForURL(/index-ar\.html/), page.evaluate(() => { gmDissolveNavigate('index-ar.html'); })]);
+  expect(Date.now() - t0).toBeLessThan(1300); // 650 ms of light plus room for a busy test machine; waiting for the candles first took 1.6 s+
+});
