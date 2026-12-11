@@ -3,7 +3,9 @@
 //  - the card ([data-gm-fx-card]) is built from gold dust and a laser line that scans it in, top to bottom
 //  - between steps the card turns into drifting gold atoms, then builds again with the next step
 //  - a wrong password / code: a short digital glitch and a red sweep down the screen
-//  - signed in: the card turns to gold atoms, the screen fills with gold light, then the app opens
+//  - loading (fingerprint accepted, or signing in): the card pours as gold atoms into gold candlesticks like the logo's,
+//    which fill and glow from the bottom up and rise and fall like a live chart while the account opens (بشار 2026-12-11)
+//  - signed in: the candles break into atoms that are drawn into the logo, the screen fills with gold light, then the app opens
 //  - fingerprint buttons get a gold fingerprint that breathes, is scanned while the phone reads it,
 //    fills with gold when it is accepted and flashes red when not
 //  - faint gold sparkles drift over the page; the GoldMind logo at the top is left exactly as it is
@@ -66,9 +68,11 @@
 
   /* ---------- one full-screen canvas for all the particles ---------- */
   var cv, cx, W = 0, H = 0, DPR = Math.min(window.devicePixelRatio || 1, 2), P = [], amb = [], laser = null, running = false;
+  var LIGHT = false; // light marble behind the page (gm-hero.js marks it): normal blending and a deeper gold, or the atoms wash out to white
   function sprite(c) {
     var o = document.createElement('canvas'); o.width = o.height = 64;
     var x = o.getContext('2d'), g = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+    if (LIGHT && c === GOLD) { g.addColorStop(0, 'rgba(255,250,225,1)'); g.addColorStop(.2, 'rgba(236,190,80,1)'); g.addColorStop(.5, 'rgba(190,140,40,.45)'); g.addColorStop(1, 'rgba(160,110,20,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); return o; }
     g.addColorStop(0, 'rgba(255,253,240,1)'); g.addColorStop(.18, 'rgba(' + c + ',1)'); g.addColorStop(.45, 'rgba(' + c + ',.4)'); g.addColorStop(1, 'rgba(' + c + ',0)');
     x.fillStyle = g; x.fillRect(0, 0, 64, 64); return o;
   }
@@ -79,6 +83,7 @@
     cv.setAttribute('aria-hidden', 'true');
     cv.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:60';
     document.body.appendChild(cv); cx = cv.getContext('2d'); size(); addEventListener('resize', size);
+    LIGHT = document.body.classList.contains('gm-hero-medal');
     DOT = sprite(GOLD); DOTR = sprite(RED);
     // faint gold sparkles drifting over the page
     for (var i = 0; i < 34; i++) amb.push({ x: Math.random(), y: Math.random(), s: Math.random() * 1.4 + .4, p: Math.random() * 7, v: Math.random() * .00012 + .00004 });
@@ -93,7 +98,7 @@
     if (document.hidden) { requestAnimationFrame(loop); return; }
     var t = ms / 1000;
     cx.clearRect(0, 0, W, H);
-    cx.globalCompositeOperation = 'lighter';
+    cx.globalCompositeOperation = LIGHT ? 'source-over' : 'lighter';
     for (var i = 0; i < amb.length; i++) {
       var a = amb[i]; a.y -= a.v * 16; if (a.y < -.02) { a.y = 1.02; a.x = Math.random(); }
       cx.globalAlpha = .18 + .22 * Math.sin(t * 1.3 + a.p);
@@ -117,6 +122,7 @@
       cx.globalAlpha = laser.a * .45; cx.fillRect(laser.x - 20, laser.y - 7, laser.w + 40, 14);
     }
     cx.globalAlpha = 1; cx.globalCompositeOperation = 'source-over';
+    if (cand) drawCandles(t);
     requestAnimationFrame(loop);
   }
 
@@ -194,6 +200,83 @@
     return tween(650, function (k) { fl.style.opacity = String(k); }, easeOut);
   }
 
+  /* ---------- 5) loading: gold candlesticks (بشار 2026-12-11) ----------
+     The card pours as atoms into nine gold candles where it stood. Each fills from the bottom up with a bright edge,
+     then they rise and fall like a live chart, a glow keeps running up them, and a gold line joins them.
+     finishLoading() breaks them into atoms that are drawn into the logo. */
+  var CN = 9, cand = null;
+  var sm = function (a, b, v) { var k = Math.max(0, Math.min(1, (v - a) / (b - a))); return k * k * (3 - 2 * k); };
+  function candleAt(c, el) {
+    var r = cand.r, mx = r.left + r.width / 2, my = r.top + r.height / 2, k = sm(.9, 1.3, el);
+    var y0 = my + 44 - c * 11 + (c % 3 === 1 ? 24 : c % 4 === 2 ? -18 : 0), h0 = 34 + ((c * 37) % 5) * 10;
+    return { x: mx + (c - (CN - 1) / 2) * 29, y: y0 + k * 22 * Math.sin(el * 3.1 - c * .62), h: h0 * (1 + k * .3 * Math.sin(el * 4.3 + c * 1.7)),
+      wt: 10 + ((c * 13) % 4) * 6, wb: 8 + ((c * 7) % 3) * 6 };
+  }
+  function fillOf(c, el) { return sm(.25 + c * .06, .75 + c * .06, el); }
+  function drawCandles(t) {
+    var el = t - cand.t0, a = cand.out ? 1 - sm(0, .3, t - cand.out) : 1;
+    if (a <= 0) return;
+    cx.save(); cx.globalAlpha = a; cx.globalCompositeOperation = 'source-over';
+    for (var c = 0; c < CN; c++) {
+      var f = fillOf(c, el); if (f <= 0) continue;
+      var C = candleAt(c, el), top = C.y - C.h / 2 - C.wt, bot = C.y + C.h / 2 + C.wb, span = bot - top, edge = bot - span * f;
+      var run = f < 1 ? edge : top + span * (1 - ((el * .75 + c * .09) % 1)), k = (bot - run) / span;
+      cx.save(); cx.beginPath(); cx.rect(C.x - 20, edge, 40, bot - edge + 2); cx.clip();
+      var g = cx.createLinearGradient(0, bot, 0, top);
+      g.addColorStop(0, '#9C6F1B'); g.addColorStop(Math.max(0, k - .25), '#D9A93A'); g.addColorStop(Math.max(0, k - .06), '#F6D77A');
+      g.addColorStop(Math.min(1, k), '#FFF8DC'); g.addColorStop(Math.min(1, k + .08), '#E8C25A'); g.addColorStop(1, '#C8962C');
+      cx.shadowColor = 'rgba(255,196,70,.85)'; cx.shadowBlur = 10 + 8 * Math.sin(t * 4 + c); cx.fillStyle = g;
+      cx.fillRect(C.x - 1.3, top, 2.6, span);                                  // wick
+      var bw = 16, rr = 3, b0 = C.y - C.h / 2;                                  // body
+      cx.beginPath(); cx.moveTo(C.x - bw / 2 + rr, b0); cx.arcTo(C.x + bw / 2, b0, C.x + bw / 2, b0 + C.h, rr); cx.arcTo(C.x + bw / 2, b0 + C.h, C.x - bw / 2, b0 + C.h, rr);
+      cx.arcTo(C.x - bw / 2, b0 + C.h, C.x - bw / 2, b0, rr); cx.arcTo(C.x - bw / 2, b0, C.x + bw / 2, b0, rr); cx.closePath(); cx.fill();
+      cx.shadowBlur = 0; cx.fillStyle = 'rgba(255,255,255,.35)'; cx.fillRect(C.x - bw / 2 + 2, b0 + 2, 3, Math.max(0, C.h - 4));
+      cx.restore();
+      if (f < 1) { var gr = cx.createRadialGradient(C.x, edge, 0, C.x, edge, 16); gr.addColorStop(0, 'rgba(255,250,225,.95)'); gr.addColorStop(1, 'rgba(255,210,110,0)'); cx.fillStyle = gr; cx.beginPath(); cx.arc(C.x, edge, 16, 0, 7); cx.fill(); }
+    }
+    var lp = sm(.75, 1.4, el);                                                  // the gold line through them
+    if (lp > 0) {
+      cx.beginPath(); var M = Math.floor((CN - 1) * 12 * lp);
+      for (var j = 0; j <= M; j++) {
+        var fj = j / 12, c0 = Math.floor(fj), c1 = Math.min(CN - 1, c0 + 1), w = fj - c0, A = candleAt(c0, el), B = candleAt(c1, el);
+        var xx = A.x + (B.x - A.x) * w, yy = A.y + (B.y - A.y) * w - 12 * Math.sin(w * Math.PI) - 4;
+        if (j) cx.lineTo(xx, yy); else cx.moveTo(xx, yy);
+      }
+      cx.strokeStyle = '#E8C25A'; cx.lineWidth = 2.2; cx.lineCap = 'round'; cx.shadowColor = 'rgba(255,196,70,.9)'; cx.shadowBlur = 10; cx.stroke();
+    }
+    cx.restore();
+    if (cand.out && t - cand.out > .35) cand = null;
+  }
+  // the card pours into the candles; resolves once it is gone (the candles keep going until finish/stop)
+  function startLoading(card) {
+    if (reduce || !cv || !card || cand) return Promise.resolve();
+    var r = card.getBoundingClientRect(); if (!r.width) return Promise.resolve();
+    cand = { r: r, t0: performance.now() / 1000, out: 0 };
+    for (var i = 0; i < 260; i++) {
+      var c = i % CN, C = candleAt(c, .8);
+      spark(r.left + Math.random() * r.width, r.top + Math.random() * r.height,
+        { tx: C.x + (Math.random() - .5) * 14, ty: C.y + (Math.random() - .5) * C.h, k: .05 + Math.random() * .05, d: .022 + Math.random() * .01, s: Math.random() * 1.2 + .5 });
+    }
+    return tween(420, function (k) { card.style.opacity = String(1 - k); card.style.transform = 'scale(' + (1 + k * .04) + ')'; }, easeOut)
+      .then(function () { card.style.visibility = 'hidden'; card.style.transform = ''; });
+  }
+  // the candles break into atoms that are drawn into the logo
+  function finishLoading() {
+    if (!cand || cand.out) return Promise.resolve();
+    var now = performance.now() / 1000, el = now - cand.t0, hero = document.querySelector('.gm-hero');
+    var hr = hero ? hero.getBoundingClientRect() : { left: W / 2 - 60, top: 60, width: 120, height: 120 };
+    var lx = hr.left + hr.width / 2, ly = hr.top + hr.height * .45;
+    for (var c = 0; c < CN; c++) {
+      var C = candleAt(c, el);
+      for (var i = 0; i < 34; i++) spark(C.x + (Math.random() - .5) * 16, C.y + (Math.random() - .5) * (C.h + C.wt + C.wb),
+        { tx: lx + (Math.random() - .5) * hr.width * .5, ty: ly + (Math.random() - .5) * hr.height * .4, k: .045 + Math.random() * .04, d: .02, s: Math.random() * 1.2 + .6 });
+    }
+    cand.out = now;
+    return wait(480);
+  }
+  // an error while loading: the candles fade away (the page then rebuilds the card with its message)
+  function stopLoading() { if (cand && !cand.out) cand.out = performance.now() / 1000; }
+
   /* ---------- what the pages call ---------- */
   // step panels inside the same card (login-entry-ar.html)
   window.gmDissolveStepSwap = function (outgoing, incoming, swapFn) {
@@ -204,36 +287,28 @@
   };
   // leaving the page: into the app gets the gold light, other sign-in pages just the atoms
   window.gmDissolveNavigate = function (url) {
-    stopWaiting();
     var go = function () { location.href = url; };
     if (reduce) { go(); return Promise.resolve(); }
     var intoApp = !/^login|^auth/.test(String(url));
     var card = document.querySelector('[data-gm-fx-card]');
     document.querySelectorAll('.gmfx-busy').forEach(function (b) { b.classList.remove('gmfx-busy'); b.classList.add('gmfx-ok'); });
-    return atomize(card).then(function () { return intoApp ? flood() : null; }).then(go, go);
+    if (!intoApp) return atomize(card).then(go, go);
+    // into the app: the candles (already running if the fingerprint started them), then into the logo, then gold light
+    var shown = cand ? Promise.resolve(cand.t0) : startLoading(card).then(function () { return cand ? cand.t0 : 0; });
+    return shown.then(function (t0) {
+      var left = 1.05 - (performance.now() / 1000 - (t0 || 0)); // let the candles stand before they go
+      return t0 && left > 0 ? wait(left * 1000) : null;
+    }).then(finishLoading).then(flood).then(go, go);
   };
 
-  /* ---------- the fingerprint was accepted: turn the card to atoms at once, and keep gold dust rising
-     where it was while the account opens over the network (then gmDissolveNavigate brings the gold light) ---------- */
-  var waitTimer = null, waitRect = null;
-  function stopWaiting() { if (waitTimer) { clearInterval(waitTimer); waitTimer = null; } }
+  /* ---------- the fingerprint was accepted: the card pours into the gold candles at once, and they keep going while
+     the account opens over the network (then gmDissolveNavigate draws them into the logo and brings the gold light) ---------- */
   addEventListener('gm-bio-verified', function () {
     if (reduce || !cv) return;
     document.querySelectorAll('.gmfx-busy').forEach(function (b) { b.classList.remove('gmfx-busy'); b.classList.add('gmfx-ok'); });
     var card = document.querySelector('[data-gm-fx-card]');
     if (!card || card.style.visibility === 'hidden') return;
-    waitRect = card.getBoundingClientRect();
-    atomize(card).then(function () {
-      if (waitTimer || card.style.visibility !== 'hidden') return;
-      var r = waitRect, mx = r.left + r.width / 2, my = r.top + r.height / 2, n = 0;
-      waitTimer = setInterval(function () {
-        if (++n > 300) { stopWaiting(); return; } // gives up after ~15 s; an error rebuilds the card anyway
-        for (var i = 0; i < 5; i++) {
-          var a = Math.random() * 6.283, d = 20 + Math.random() * 70;
-          spark(mx + Math.cos(a) * d, my + Math.sin(a) * d * .6, { vx: -Math.sin(a) * .6, vy: -.4 - Math.random() * .6, d: .02, s: Math.random() * 1 + .4 });
-        }
-      }, 50);
-    });
+    startLoading(card);
   });
 
   /* ---------- fingerprint buttons: replace the small icon with a gold fingerprint ---------- */
@@ -278,7 +353,7 @@
       b.classList.remove('gmfx-busy'); b.classList.add('gmfx-no');
       setTimeout(function () { b.classList.remove('gmfx-no'); }, 1400);
     });
-    stopWaiting();
+    stopLoading();
     var card = cardOf(el);
     if (card && card.style.visibility === 'hidden') { build(card).then(function () { if (!bio) bad(card); }); return; } // the account did not open after all: bring the card back with the message
     if (!bio) bad(card); // a fingerprint that was not read: only the fingerprint shakes, not the whole card
@@ -297,5 +372,5 @@
       if (window.gmSplashPending) addEventListener('gm-splash-done', go, { once: true }); else go();
     }
   });
-  window.GMLoginFx = { build: build, atomize: atomize, bad: bad };
+  window.GMLoginFx = { build: build, atomize: atomize, bad: bad, startLoading: startLoading, finishLoading: finishLoading, stopLoading: stopLoading, loading: function () { return !!cand && !cand.out; } };
 })();

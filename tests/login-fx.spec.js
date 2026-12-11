@@ -71,3 +71,33 @@ test('accepted fingerprint: the card turns to atoms with no flash of its buttons
   expect(flashed).toBe(false);
   expect(await cardHidden(page)).toBe(true);
 });
+
+// بشار 2026-12-11: while the account opens, the card pours into gold candlesticks like the logo's;
+// an error stops them and brings the card back with its message.
+test('loading: gold candles after the fingerprint, gone again on an error', async ({ page }) => {
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await install(page, { generic: true });
+  await page.goto('/login-entry-ar.html');
+  await expect.poll(() => cardHidden(page), { timeout: 4000 }).toBe(false);
+  await page.evaluate(() => dispatchEvent(new Event('gm-bio-verified')));
+  await expect.poll(() => page.evaluate(() => GMLoginFx.loading()), { timeout: 2000 }).toBe(true);
+  await expect.poll(() => cardHidden(page), { timeout: 2000 }).toBe(true);
+  await page.evaluate(() => { const e = document.querySelector('[data-bio-error]') || document.querySelector('[id$="FormError"]'); e.textContent = 'تعذّر الدخول'; e.classList.remove('hidden'); });
+  await expect.poll(() => page.evaluate(() => GMLoginFx.loading()), { timeout: 2000 }).toBe(false);
+  await expect.poll(() => cardHidden(page), { timeout: 4000 }).toBe(false);
+  expect(errors).toEqual([]);
+});
+
+// بشار 2026-12-11: on light marble the logo sits in a gold-framed medallion on a phone, and the welcome line that
+// overlapped the logo's wordmark is gone
+test('light marble on a phone: logo medallion, no welcome line over the logo', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => { try { localStorage.setItem('goldmind_theme', 'beige-marble'); sessionStorage.setItem('gm_splash_seen', '1'); } catch (e) {} });
+  await install(page, { generic: true });
+  await page.goto('/login-entry-ar.html');
+  await expect(page.locator('body')).toHaveClass(/gm-hero-medal/);
+  await expect(page.locator('text=مرحباً بك في جولد مايند')).toBeHidden();
+  const radius = await page.$eval('.gm-hero', (h) => getComputedStyle(h).borderTopLeftRadius);
+  expect(radius).toBe('30px');
+});
