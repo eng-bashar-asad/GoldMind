@@ -1211,7 +1211,7 @@ function renderChecklist(filterText) {
     const rowClass = isScanned ? 'bg-green-50' : 'bg-surface-container-low';
     const badge = isScanned
       ? '<span class="text-[10px] font-bold text-green-700">✓ ممسوحة</span>'
-      : `<button onclick="handleScan('${p[matchField]}','manual')" class="text-[10px] font-bold text-primary underline">تعليم كمُمسوحة</button>`;
+      : `<button onclick="handleScan(${gmEscapeHtml(JSON.stringify(String(p[matchField])))},'manual')" class="text-[10px] font-bold text-primary underline">تعليم كمُمسوحة</button>`;
     return `<div class="flex items-center justify-between px-2 py-1.5 rounded-lg ${rowClass} text-[12px]">
       <span class="font-data-mono">${gmEscapeHtml(p.barcode || p.id.slice(0,8))}</span>
       <span class="text-on-surface-variant truncate max-w-[35%]">${gmEscapeHtml(p.description_ar || '')}</span>
@@ -1326,7 +1326,7 @@ async function renderMissingLive() {
     <div class="flex flex-col gap-2 lg:grid lg:grid-cols-3 xl:grid-cols-4 lg:gap-3">
     ${real.map(({ p, r }) => `
       <div class="flex gap-3 bg-surface-container-lowest border border-red-200 rounded-xl p-2 lg:flex-col">
-        ${r && r.photo_url ? `<button type="button" onclick="gmCountPhoto('${esc(r.photo_url)}')" aria-label="تكبير الصورة" class="shrink-0 lg:w-full"><img src="${esc(r.photo_url)}" alt="صورة القطعة" loading="lazy" class="w-24 h-24 lg:w-full lg:h-56 rounded-lg object-cover lg:object-contain lg:bg-white"></button>` : '<div class="w-24 h-24 lg:w-full lg:h-56 rounded-lg bg-surface-container-low flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-outline">image_not_supported</span></div>'}
+        ${r && r.photo_url ? `<button type="button" onclick="gmCountPhoto(${esc(JSON.stringify(String(r.photo_url)))})" aria-label="تكبير الصورة" class="shrink-0 lg:w-full"><img src="${esc(r.photo_url)}" alt="صورة القطعة" loading="lazy" class="w-24 h-24 lg:w-full lg:h-56 rounded-lg object-cover lg:object-contain lg:bg-white"></button>` : '<div class="w-24 h-24 lg:w-full lg:h-56 rounded-lg bg-surface-container-low flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-outline">image_not_supported</span></div>'}
         <div class="min-w-0 flex-1 flex flex-col gap-0.5 text-[12px]">
           <div class="font-bold font-data-mono text-[14px]" dir="ltr" style="text-align:right;">${esc(p.barcode || p[matchField])}</div>
           <div>${esc([r && r.piece_type, p.karat ? 'عيار ' + p.karat : '', r && COLORS[r.color]].filter(Boolean).join(' · '))}</div>

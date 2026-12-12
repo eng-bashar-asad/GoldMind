@@ -607,7 +607,7 @@ function renderMovementsList() {
     if (e.kind === 'inv') {
       const i = e.i, cancelled = i.status === 'cancelled';
       const rate = i.pay_currency && Number(i.pay_fx_rate) > 0 ? Number(i.pay_fx_rate) : 1;
-      const cur = i.pay_currency && rate !== 1 ? ' ' + i.pay_currency : '';
+      const cur = i.pay_currency && rate !== 1 ? ' ' + gmEscapeHtml(i.pay_currency) : '';
       const rem = Number(i.total_amount || 0) - Number(i.amount_paid || 0);
       // tap = open the invoice (print / PDF / edit from there)
       return `

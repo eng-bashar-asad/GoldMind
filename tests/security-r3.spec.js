@@ -119,3 +119,30 @@ test('daily cash box: a currency with markup is not drawn as HTML', async ({ pag
   expect(await page.evaluate(() => window.__pwned)).toBeUndefined();
   expect(await page.locator('img[src="x"]').count()).toBe(0);
 });
+
+// Customer / stock pages scan (2026-12-12): an unknown event type or status is shown as text on a phone.
+test('piece history on a phone shows an unknown event type as text', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await install(page, { db: {
+    stores: [{ id: STORE, currency: 'USD', name: 'محل' }],
+    staff: [{ id: STAFF, user_id: USER, store_id: STORE, role: 'owner', permissions: {} }],
+    user_profiles: [{ id: USER, privacy_accepted_at: '2026-01-01' }],
+    pieces: [{ id: 'p1', store_id: STORE, barcode: 'GM-1', karat: 18, weight_grams: 5, status: 'available', category: 'ring' }],
+    piece_movements: [{ id: 'm1', store_id: STORE, piece_id: 'p1', event_type: '<img src=x onerror="window.__pwned=1">', created_at: new Date().toISOString() }] } });
+  await page.goto('/piece-edit-ar.html?id=p1');
+  await expect(page.getByText('<img src=x', { exact: false }).first()).toBeVisible();
+  expect(await page.evaluate(() => window.__pwned)).toBeUndefined();
+});
+
+test('stock list on a phone shows an unknown piece status as text', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await install(page, { db: {
+    stores: [{ id: STORE, currency: 'USD', name: 'محل' }],
+    staff: [{ id: STAFF, user_id: USER, store_id: STORE, role: 'owner', permissions: {} }],
+    user_profiles: [{ id: USER, privacy_accepted_at: '2026-01-01' }],
+    pieces: [{ id: 'p1', store_id: STORE, barcode: 'ZZ1', karat: 18, weight_grams: 5, status: '<img src=x onerror="window.__pwned=1">', category: 'ring' }] } });
+  await page.goto('/inventory-list-ar.html?q=ZZ1');
+  await expect(page.getByText('ZZ1').first()).toBeVisible();
+  await page.waitForTimeout(300);
+  expect(await page.evaluate(() => window.__pwned)).toBeUndefined();
+});
