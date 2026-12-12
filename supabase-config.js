@@ -324,6 +324,16 @@ function goldmindTouchActivity() {
     localStorage.setItem(GOLDMIND_IDLE_KEY, Date.now().toString());
 }
 
+// The company's data kept on this device for offline use (gm-data-v1). Dropped on every way out, not only the
+// menu's sign-out: idle sign-out, suspension and a fresh login too, so the next person at a shared device
+// cannot read it (security scan 2026-12-12, F9). The queue of offline sales not yet sent is kept: it is
+// money not yet posted, and it is sent as soon as the device is back online.
+function gmDropDataCache() {
+    try { localStorage.removeItem('gm_snapshot_at'); } catch (e) { /* ignore */ }
+    if (window.caches) return caches.delete(GM_DATA_CACHE).catch(function () {});
+    return Promise.resolve();
+}
+
 // Returns true if the session was idle too long and has now been signed out.
 async function goldmindEnforceIdleTimeout() {
     const last = parseInt(localStorage.getItem(GOLDMIND_IDLE_KEY), 10);
@@ -331,6 +341,7 @@ async function goldmindEnforceIdleTimeout() {
         GOLDMIND_STORE_ID = null;
         GOLDMIND_STAFF_ID = null;
         localStorage.removeItem(GOLDMIND_IDLE_KEY);
+        await gmDropDataCache();
         try { await goldmindClient.auth.signOut({ scope: 'local' }); } catch (e) {} // this device only
         if (!window.location.pathname.endsWith('login-entry-ar.html')) {
             window.location.href = 'login-entry-ar.html?idle=1';
@@ -389,6 +400,7 @@ function gmStoredSession() {
 async function gmStartFreshLogin() {
     try { await goldmindClient.auth.signOut({ scope: 'local' }); } catch (e) {}
     ['goldmind_active_store', 'gm_membership', GOLDMIND_IDLE_KEY].forEach(function (k) { localStorage.removeItem(k); });
+    await gmDropDataCache();
     GOLDMIND_STORE_ID = null; GOLDMIND_STAFF_ID = null;
 }
 
@@ -471,6 +483,7 @@ function gmPullAccountPrefs(hp) {
 // «إيقاف مؤقت» (بشار 2026-11-18): the management suspended this account in this company
 async function gmSuspendedOut() {
     try { ['gm_membership', 'goldmind_active_store'].forEach(k => localStorage.removeItem(k)); } catch (e) { /* ignore */ }
+    await gmDropDataCache();
     try { await goldmindClient.auth.signOut(); } catch (e) { /* ignore */ }
     window.location.href = 'login-entry-ar.html?suspended=1';
 }
@@ -789,7 +802,7 @@ async function goldMindSignOut(redirectTo) {
     GOLDMIND_STAFF_ID = null;
     localStorage.removeItem(GOLDMIND_IDLE_KEY);
     localStorage.removeItem('gm_membership');
-    if (window.caches) await caches.delete(GM_DATA_CACHE).catch(function () {});
+    await gmDropDataCache();
     await goldmindClient.auth.signOut();
     window.location.href = redirectTo || 'login-entry-ar.html';
 }

@@ -2049,6 +2049,10 @@ function gmBarcodeMatches(barcode, query) {
 // "فتح بصفحة مستقلة" opens it on its own page (from there it can be saved).
 function gmPhotoViewer(url) {
   if (!url) return;
+  // a photo address only (web, blob or an image data: URL), never a javascript: link (security scan 2026-12-12, F6)
+  let proto = '';
+  try { proto = new URL(url, location.href).protocol; } catch (e) { return; }
+  if (!(proto === 'https:' || proto === 'http:' || proto === 'blob:' || (proto === 'data:' && /^data:image\//i.test(url)))) return;
   let box = document.getElementById('gm-photo-viewer');
   if (!box) {
     box = document.createElement('div');

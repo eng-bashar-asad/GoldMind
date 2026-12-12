@@ -126,6 +126,10 @@ serve(async (req) => {
       const extra = Object.keys(permissions || {}).filter((k) => permissions[k] === true
         && callerStaff?.permissions?.[k] !== true && keptPerms[k] !== true);
       if (extra.length) return json({ error: 'لا يمكنك منح صلاحية لا تملكها (' + extra.join('، ') + ')' }, 403);
+      // nor create a login (with a password the manager chose) for a kept staff row that already holds
+      // permissions the manager lacks (security scan 2026-12-12, F5)
+      const keptBeyond = Object.keys(keptPerms).filter((k) => keptPerms[k] === true && callerStaff?.permissions?.[k] !== true);
+      if (keptBeyond.length) return json({ error: 'لدى هذا الموظف صلاحيات ليست لديك، ولا ينشئ حساب دخوله إلا مالك الشركة' }, 403);
     }
 
     // Username: as given (must be free), or derived from the email and made unique.

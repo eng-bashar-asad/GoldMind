@@ -5,7 +5,7 @@
 <title>سياسة الخصوصية | GoldMind</title>
 <script src="https://cdn.tailwindcss.com/3.4.17"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js" integrity="sha384-TcHRA3zBbn+Lexh5n+Oil4guNPOS3rjNDpGRAN46u/s/mB2IZ50ceC6TYDU2yvgK" crossorigin="anonymous"></script>
-<script src="supabase-config.js?v=70"></script>
+<script src="supabase-config.js?v=71"></script>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet"/>
 <style> body { font-family: 'IBM Plex Sans Arabic', sans-serif; } </style>
 </head>
@@ -30,7 +30,9 @@
 
 <script>
 const params = new URLSearchParams(window.location.search);
-const returnTo = params.get('return') || 'index-ar.html';
+// only a page of this site, never an outside address or a javascript: link (security scan 2026-12-12, F1)
+const rawReturn = params.get('return') || 'index-ar.html';
+const returnTo = /^[a-z0-9-]+\.html(\?[^#]*)?$/i.test(rawReturn) ? rawReturn : 'index-ar.html';
 
 async function init() {
   const { data: { session } } = await goldmindClient.auth.getSession();

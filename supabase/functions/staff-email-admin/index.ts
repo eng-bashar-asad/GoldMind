@@ -73,7 +73,7 @@ serve(async (req) => {
     // Target staff row must belong to the same store the caller manages —
     // otherwise a manager at store A could probe/change emails at store B.
     const { data: targetStaff } = await admin
-      .from('staff').select('id, user_id, role').eq('id', staff_id).eq('store_id', store_id).maybeSingle();
+      .from('staff').select('id, user_id, role, permissions').eq('id', staff_id).eq('store_id', store_id).maybeSingle();
     if (!targetStaff || !targetStaff.user_id) return json({ error: 'الموظف غير موجود' }, 404);
 
     const PLACEHOLDER = '@staff.goldmind.app';
@@ -93,6 +93,17 @@ serve(async (req) => {
     // must not be able to take over the owner account.
     if (targetStaff.role === 'owner' && !isOwner) {
       return json({ error: 'لا يمكن تغيير بيانات دخول مالك الشركة إلا من المالك نفسه' }, 403);
+    }
+    // A manager who is not the owner may change the login only of someone who holds no permission the manager
+    // lacks: signing in as that person would hand the manager those permissions (security scan 2026-12-12, F5).
+    // The same rule as gm_staff_guard and add-staff-direct: you cannot pass on what you do not hold.
+    if (!isOwner) {
+      const mine = callerStaff?.permissions || {};
+      const theirs = targetStaff.permissions || {};
+      const beyond = Object.keys(theirs).filter((k) => theirs[k] === true && mine[k] !== true);
+      if (beyond.length) {
+        return json({ error: 'لدى هذا الموظف صلاحيات ليست لديك، ولا يغيّر بيانات دخوله إلا مالك الشركة' }, 403);
+      }
     }
     // The login is shared by every company this person belongs to, so one
     // company must not change it when the account is also used elsewhere.
