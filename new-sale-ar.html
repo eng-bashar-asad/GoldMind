@@ -1216,7 +1216,7 @@
                 <input type="text" placeholder="وصف القطعة" class="w-full h-10 border border-outline-variant rounded px-3 text-right diamond-desc-input" value="${gmEscapeHtml(piece.description_ar || '')}"/>
                 <div class="flex items-center gap-2">
                     <input type="number" placeholder="السعر" class="flex-1 h-10 border border-outline-variant rounded px-2 text-left font-data-mono diamond-price-input" value="${suggested ? suggested.toFixed(2) : ''}"/>
-                    <button onclick='confirmAddDiamondPiece(${JSON.stringify(piece).replace(/'/g, "&apos;")}, this)' class="w-10 h-10 bg-primary text-white rounded-full flex items-center justify-center active:scale-90 transition-all shrink-0">
+                    <button onclick='confirmAddDiamondPiece(${gmEscapeHtml(JSON.stringify(piece))}, this)' class="w-10 h-10 bg-primary text-white rounded-full flex items-center justify-center active:scale-90 transition-all shrink-0">
                         <span class="material-symbols-outlined">add</span>
                     </button>
                 </div>
@@ -1416,7 +1416,7 @@
         }
 
         customerResults.innerHTML = data.map(c => `
-            <div class="flex items-center justify-between bg-surface-container-low rounded-lg p-3 cursor-pointer active:scale-[0.98] transition-all" onclick='pickCustomer(${JSON.stringify(c).replace(/'/g, "&apos;")})'>
+            <div class="flex items-center justify-between bg-surface-container-low rounded-lg p-3 cursor-pointer active:scale-[0.98] transition-all" onclick='pickCustomer(${gmEscapeHtml(JSON.stringify(c))})'>
                 <div>
                     <div class="font-bold">${gmEscapeHtml(c.name)}</div>
                     <div class="text-on-surface-variant text-sm font-data-mono" dir="ltr">${gmEscapeHtml(c.phone || '')}</div>
@@ -1614,7 +1614,7 @@
         const photo = p.photo_url
             ? `<img loading="lazy" decoding="async" src="${gmEscapeHtml(p.photo_url)}" alt="صورة القطعة" onclick="openPiecePhoto(this.src)" style="width:72px;height:72px" class="rounded-lg object-cover border border-outline-variant cursor-zoom-in shrink-0 bg-white"/>`
             : `<div style="width:72px;height:72px" class="rounded-lg border border-dashed border-outline-variant flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-outline">no_photography</span></div>`;
-        const pieceJson = JSON.stringify(p).replace(/'/g, '&apos;');
+        const pieceJson = gmEscapeHtml(JSON.stringify(p)); // whole value escaped for the attribute (security scan 2026-12-12, F2)
         window.__bcPiece = p;
         return `
             <div class="p-2 bg-surface-container-low rounded-lg flex flex-col gap-2">

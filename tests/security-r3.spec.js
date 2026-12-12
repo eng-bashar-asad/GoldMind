@@ -51,3 +51,37 @@ test('idle sign-out drops the offline data copy (the unsent sales queue stays)',
   expect(r.cache).toBe(false);
   expect(r.snap).toBeNull();
 });
+
+// Sales pages scan (2026-12-12): a field holding &quot; can't break out of the inline click handler,
+// and names on the phone invoice list are shown as text.
+test('sale screen: a customer field with &quot; does not run code when the customer is picked', async ({ page }) => {
+  const evil = '&quot;+(window.__pwned=1)+&quot;';
+  await install(page, { db: {
+    stores: [{ id: STORE, currency: 'USD', diamonds_enabled: false, name: 'محل' }],
+    staff: [{ id: STAFF, user_id: USER, store_id: STORE, role: 'owner', permissions: {} }],
+    user_profiles: [{ id: USER, privacy_accepted_at: '2026-01-01' }],
+    customers: [{ id: 'c1', store_id: STORE, name: 'أحمد خالد', phone: '0501111111', address: evil }],
+    pieces: [], gold_prices: [], diamond_pieces: [], gold_stock_lots: [] } });
+  await page.goto('/new-sale-ar.html');
+  await page.fill('#customer-search', 'أحمد');
+  await page.click('#customer-results >> text=أحمد خالد');
+  await expect(page.locator('#customer-selected-name')).toHaveText('أحمد خالد');
+  expect(await page.evaluate(() => window.__pwned)).toBeUndefined();
+  expect(await page.evaluate(() => selectedCustomer.address)).toBe(evil); // the value itself arrives untouched
+});
+
+test('invoice list on a phone shows a customer name with markup as plain text', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const evil = '<img src=x onerror="window.__pwned=1">';
+  await install(page, { db: {
+    stores: [{ id: STORE, currency: 'USD', name: 'محل' }],
+    staff: [{ id: STAFF, user_id: USER, store_id: STORE, role: 'owner', permissions: {} }],
+    user_profiles: [{ id: USER, privacy_accepted_at: '2026-01-01' }],
+    invoices: [{ id: 'i1', store_id: STORE, type: 'sale', status: 'completed', invoice_number: 'INV-1', total_amount: 100, currency: 'USD',
+      counterparty_name: evil, created_at: new Date().toISOString() }],
+    invoice_items: [], repair_tickets: [], stock_vouchers: [], customers: [], traders: [] } });
+  await page.goto('/invoices-list-ar.html');
+  await expect(page.getByText('INV-1').first()).toBeVisible();
+  await page.waitForTimeout(300);
+  expect(await page.evaluate(() => window.__pwned)).toBeUndefined();
+});

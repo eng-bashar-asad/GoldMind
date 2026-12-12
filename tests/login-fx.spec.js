@@ -112,7 +112,13 @@ test('candles never delay going into the app', async ({ page }) => {
   await page.evaluate(() => dispatchEvent(new Event('gm-bio-verified')));
   await expect.poll(() => page.evaluate(() => GMLoginFx.loading()), { timeout: 2000 }).toBe(true);
   await page.waitForTimeout(500);
-  const t0 = Date.now();
-  await Promise.all([page.waitForURL(/index-ar\.html/), page.evaluate(() => { gmDissolveNavigate('index-ar.html'); })]);
-  expect(Date.now() - t0).toBeLessThan(1300); // 650 ms of light plus room for a busy test machine; waiting for the candles first took 1.6 s+
+  // timed inside the page (from the call to the page leaving), so a busy test machine doesn't count
+  await Promise.all([page.waitForURL(/index-ar\.html/), page.evaluate(() => {
+    const t0 = performance.now();
+    addEventListener('pagehide', () => sessionStorage.setItem('gm_test_nav_ms', String(performance.now() - t0)));
+    gmDissolveNavigate('index-ar.html');
+  })]);
+  const ms = Number(await page.evaluate(() => sessionStorage.getItem('gm_test_nav_ms')));
+  expect(ms).toBeGreaterThan(0);
+  expect(ms).toBeLessThan(1200); // 650 ms of light; waiting for the candles first took 1.6 s+
 });
