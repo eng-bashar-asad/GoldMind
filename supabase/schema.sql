@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict sXxHYWDE5pyJXbvVWe7zzzLsGPrgXivJt6Zht0cnhdZtSfH9jzhttnGaPD1ywNl
+\restrict KFPQ0giLUirSUodhs5mXQCu4om2hGvesARYqZXchwcCi1pDCnSXqZbcTCV6Y9QB
 
 
 SET statement_timeout = 0;
@@ -2126,6 +2126,21 @@ end $$;
 
 
 --
+-- Name: gm_client_ip(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gm_client_ip() RETURNS text
+    LANGUAGE sql STABLE
+    SET search_path TO 'public'
+    AS $$
+  select coalesce(
+    nullif(trim(current_setting('request.headers', true)::json ->> 'cf-connecting-ip'), ''),
+    nullif(trim(split_part(current_setting('request.headers', true)::json ->> 'x-forwarded-for', ',', 1)), ''),
+    'unknown')
+$$;
+
+
+--
 -- Name: gm_daily_label(text, text, uuid); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -3291,6 +3306,29 @@ end $_$;
 
 
 --
+-- Name: gm_op_date_change_guard(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gm_op_date_change_guard() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'public'
+    AS $$
+declare today date := (now() at time zone 'Asia/Dubai')::date; nd date;
+begin
+  if current_user <> 'authenticated' or auth.uid() is null then return new; end if;
+  if new.created_at is not distinct from old.created_at then return new; end if;
+  nd := (new.created_at at time zone 'Asia/Dubai')::date;
+  if nd > today then
+    raise exception 'لا يمكن تسجيل عملية بتاريخ لاحق' using errcode = '22008';
+  end if;
+  if not public.has_permission('backdate_entries', new.store_id) then
+    raise exception 'ليس لديك صلاحية تغيير تاريخ عملية' using errcode = '42501';
+  end if;
+  return new;
+end $$;
+
+
+--
 -- Name: gm_op_date_stamp(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -3298,7 +3336,7 @@ CREATE FUNCTION public.gm_op_date_stamp() RETURNS trigger
     LANGUAGE plpgsql
     SET search_path TO 'public'
     AS $$
-declare d date := public.gm_op_date();
+declare d date := public.gm_op_date(); today date := (now() at time zone 'Asia/Dubai')::date; nd date;
 begin
   new.entered_at := now();
   if d is not null then
@@ -3308,7 +3346,18 @@ begin
     if public.gm_fiscal_closed(new.store_id, d) then
       raise exception 'السنة المالية % مقفلة — لا يمكن التسجيل بتاريخ فيها', extract(year from d)::int using errcode = '42501';
     end if;
+    if public.gm_period_locked(new.store_id, d) then
+      raise exception 'الفترة مقفلة — لا يمكن التسجيل بتاريخ فيها' using errcode = '42501';
+    end if;
     new.created_at := (d + (now() at time zone 'Asia/Dubai')::time) at time zone 'Asia/Dubai';
+  elsif current_user = 'authenticated' and auth.uid() is not null and new.created_at is not null then
+    nd := (new.created_at at time zone 'Asia/Dubai')::date;
+    if nd > today then
+      raise exception 'لا يمكن تسجيل عملية بتاريخ لاحق' using errcode = '22008';
+    end if;
+    if nd < today and not public.has_permission('backdate_entries', new.store_id) then
+      raise exception 'ليس لديك صلاحية تسجيل عملية بتاريخ سابق' using errcode = '42501';
+    end if;
   end if;
   return new;
 end $$;
@@ -4440,24 +4489,27 @@ CREATE FUNCTION public.login_email_for(p_username text, p_password text) RETURNS
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'public', 'extensions'
     AS $_$
-declare v_ip text; v_user text := 'u:' || lower(trim(coalesce(p_username, ''))); v_email text; v_hash text;
+declare v_ip text := public.gm_client_ip(); v_user text := 'u:' || lower(trim(coalesce(p_username, ''))); v_email text; v_hash text;
 begin
   if length(coalesce(p_password, '')) = 0 or length(v_user) < 5 then return null; end if;
-  v_ip := split_part(coalesce((current_setting('request.headers', true)::json ->> 'x-forwarded-for'), 'unknown'), ',', 1);
-  if (select count(*) from lookup_username_attempts where caller_ip = v_ip and attempted_at > now() - interval '60 seconds') >= 5
-     or (select count(*) from lookup_username_attempts where caller_ip = v_user and attempted_at > now() - interval '5 minutes') >= 10 then
+  if (select count(*) from lookup_username_attempts where caller_ip = v_ip and attempted_at > now() - interval '60 seconds') >= 5 then
     raise exception 'RATE_LIMITED' using errcode = '42901';
   end if;
-  insert into lookup_username_attempts (caller_ip) values (v_ip), (v_user);
+  insert into lookup_username_attempts (caller_ip) values (v_ip);
   delete from lookup_username_attempts where attempted_at < now() - interval '10 minutes';
+  if (select count(*) from lookup_username_attempts where caller_ip = v_user and attempted_at > now() - interval '5 minutes') >= 10 then
+    perform pg_sleep(2);
+  end if;
   select u.email::text, u.encrypted_password into v_email, v_hash
     from user_profiles up join auth.users u on u.id = up.id
    where lower(up.username) = lower(trim(p_username)) limit 1;
   if v_hash is null or v_hash = '' then
     perform crypt(p_password, '$2a$10$abcdefghijklmnopqrstuuJ7xJ0hX5d2h5e4lV0YbQyH3n7m1QW2e');
+    insert into lookup_username_attempts (caller_ip) values (v_user);
     return null;
   end if;
   if crypt(p_password, v_hash) = v_hash then return v_email; end if;
+  insert into lookup_username_attempts (caller_ip) values (v_user);
   return null;
 end $_$;
 
@@ -8339,7 +8391,9 @@ CREATE TABLE public.cash_movements (
     fx_amount numeric,
     fx_currency text,
     edit_delta boolean DEFAULT false NOT NULL,
-    entered_at timestamp with time zone DEFAULT now()
+    entered_at timestamp with time zone DEFAULT now(),
+    CONSTRAINT cash_movements_currency_code CHECK (((currency IS NULL) OR (currency ~ '^([A-Za-z]{3})?$'::text))),
+    CONSTRAINT cash_movements_fx_currency_code CHECK (((fx_currency IS NULL) OR (fx_currency ~ '^([A-Za-z]{3})?$'::text)))
 );
 
 
@@ -8469,7 +8523,8 @@ CREATE TABLE public.customer_debts (
     source text,
     currency text,
     cash_movement_id uuid,
-    entered_at timestamp with time zone DEFAULT now()
+    entered_at timestamp with time zone DEFAULT now(),
+    CONSTRAINT customer_debts_currency_code CHECK (((currency IS NULL) OR (currency ~ '^([A-Za-z]{3})?$'::text)))
 );
 
 
@@ -8501,6 +8556,7 @@ CREATE TABLE public.customer_deposits (
     in_cashbox boolean DEFAULT true NOT NULL,
     source_invoice_id uuid,
     CONSTRAINT customer_deposits_amount_check CHECK ((amount > (0)::numeric)),
+    CONSTRAINT customer_deposits_currency_code CHECK (((currency IS NULL) OR (currency ~ '^([A-Za-z]{3})?$'::text))),
     CONSTRAINT customer_deposits_status_check CHECK ((status = ANY (ARRAY['active'::text, 'refunded'::text])))
 );
 
@@ -8575,6 +8631,7 @@ CREATE TABLE public.daily_cash_log (
     bank_invoice_id uuid,
     entered_at timestamp with time zone DEFAULT now(),
     CONSTRAINT daily_cash_log_amount_check CHECK ((amount > (0)::numeric)),
+    CONSTRAINT daily_cash_log_currency_code CHECK (((currency IS NULL) OR (currency ~ '^([A-Za-z]{3})?$'::text))),
     CONSTRAINT daily_cash_log_direction_check CHECK ((direction = ANY (ARRAY['in'::text, 'out'::text])))
 );
 
@@ -8679,7 +8736,8 @@ CREATE TABLE public.expense_entries (
     attachment_url text,
     cash_movement_id uuid,
     fx_amount numeric,
-    fx_currency text
+    fx_currency text,
+    CONSTRAINT expense_entries_fx_currency_code CHECK (((fx_currency IS NULL) OR (fx_currency ~ '^([A-Za-z]{3})?$'::text)))
 );
 
 
@@ -8761,7 +8819,8 @@ CREATE TABLE public.gl_entries (
     memo text,
     currency text,
     created_by uuid,
-    created_at timestamp with time zone DEFAULT now() NOT NULL
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT gl_entries_currency_code CHECK (((currency IS NULL) OR (currency ~ '^([A-Za-z]{3})?$'::text)))
 );
 
 ALTER TABLE ONLY public.gl_entries FORCE ROW LEVEL SECURITY;
@@ -9163,6 +9222,8 @@ CREATE TABLE public.invoices (
     audited_at timestamp with time zone,
     audited_by uuid,
     skip_daily boolean DEFAULT false NOT NULL,
+    CONSTRAINT invoices_currency_code CHECK (((currency IS NULL) OR (currency ~ '^([A-Za-z]{3})?$'::text))),
+    CONSTRAINT invoices_pay_currency_code CHECK (((pay_currency IS NULL) OR (pay_currency ~ '^[A-Z]{3}$'::text))),
     CONSTRAINT invoices_seller_id_type_check CHECK (((seller_id_type IS NULL) OR (seller_id_type = ANY (ARRAY['emirates_id'::text, 'passport'::text, 'other'::text]))))
 );
 
@@ -9523,7 +9584,8 @@ CREATE TABLE public.plans (
     is_custom boolean DEFAULT false NOT NULL,
     prices jsonb DEFAULT '{}'::jsonb NOT NULL,
     einvoice_monthly_quota integer,
-    highlights_ar text[]
+    highlights_ar text[],
+    CONSTRAINT plans_currency_code CHECK (((currency IS NULL) OR (currency ~ '^([A-Za-z]{3})?$'::text)))
 );
 
 
@@ -9882,7 +9944,9 @@ CREATE TABLE public.stores (
     CONSTRAINT invoice_print_frame_check CHECK ((invoice_print_frame = ANY (ARRAY['classic'::text, 'gold'::text, 'double'::text, 'dashed'::text, 'none'::text]))),
     CONSTRAINT invoice_print_shape_check CHECK ((invoice_print_shape = ANY (ARRAY['square'::text, 'soft'::text, 'round'::text]))),
     CONSTRAINT stores_branch_code_format CHECK (((branch_code IS NULL) OR (branch_code ~ '^[A-Z]{2,5}$'::text))),
-    CONSTRAINT stores_debt_alert_days_check CHECK (((debt_alert_days >= 1) AND (debt_alert_days <= 365)))
+    CONSTRAINT stores_currency_code CHECK (((currency IS NULL) OR (currency ~ '^([A-Za-z]{3})?$'::text))),
+    CONSTRAINT stores_debt_alert_days_check CHECK (((debt_alert_days >= 1) AND (debt_alert_days <= 365))),
+    CONSTRAINT stores_secondary_currency_code CHECK (((secondary_currency IS NULL) OR (secondary_currency ~ '^([A-Za-z]{3})?$'::text)))
 );
 
 
@@ -9958,6 +10022,7 @@ CREATE TABLE public.subscriptions (
     branch_due numeric,
     branch_due_currency text,
     branch_due_since timestamp with time zone,
+    CONSTRAINT subscriptions_branch_due_currency_code CHECK (((branch_due_currency IS NULL) OR (branch_due_currency ~ '^([A-Za-z]{3})?$'::text))),
     CONSTRAINT subscriptions_status_check CHECK ((status = ANY (ARRAY['trialing'::text, 'active'::text, 'past_due'::text, 'canceled'::text])))
 );
 
@@ -10012,6 +10077,7 @@ CREATE TABLE public.trader_movements (
     gold_price_24k numeric,
     entered_at timestamp with time zone DEFAULT now(),
     voucher_no text,
+    CONSTRAINT trader_movements_currency_code CHECK (((currency IS NULL) OR (currency ~ '^([A-Za-z]{3})?$'::text))),
     CONSTRAINT trader_movements_source_check CHECK ((source = ANY (ARRAY['settlement'::text, 'stock_given'::text, 'stock_received'::text, 'opening_balance'::text, 'cash_out'::text, 'cash_in'::text, 'gold_to_cash'::text, 'scrap_given'::text, 'discount'::text])))
 );
 
@@ -12727,6 +12793,34 @@ CREATE TRIGGER trg_op_date BEFORE INSERT ON public.piece_movements FOR EACH ROW 
 --
 
 CREATE TRIGGER trg_op_date BEFORE INSERT ON public.trader_movements FOR EACH ROW EXECUTE FUNCTION public.gm_op_date_stamp();
+
+
+--
+-- Name: cash_movements trg_op_date_change; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_op_date_change BEFORE UPDATE OF created_at ON public.cash_movements FOR EACH ROW EXECUTE FUNCTION public.gm_op_date_change_guard();
+
+
+--
+-- Name: customer_debts trg_op_date_change; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_op_date_change BEFORE UPDATE OF created_at ON public.customer_debts FOR EACH ROW EXECUTE FUNCTION public.gm_op_date_change_guard();
+
+
+--
+-- Name: piece_movements trg_op_date_change; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_op_date_change BEFORE UPDATE OF created_at ON public.piece_movements FOR EACH ROW EXECUTE FUNCTION public.gm_op_date_change_guard();
+
+
+--
+-- Name: trader_movements trg_op_date_change; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_op_date_change BEFORE UPDATE OF created_at ON public.trader_movements FOR EACH ROW EXECUTE FUNCTION public.gm_op_date_change_guard();
 
 
 --
@@ -15847,7 +15941,9 @@ CREATE POLICY "store staff can create piece movements" ON public.piece_movements
 -- Name: support_requests store staff can create support requests; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY "store staff can create support requests" ON public.support_requests FOR INSERT WITH CHECK (public.is_store_member(store_id));
+CREATE POLICY "store staff can create support requests" ON public.support_requests FOR INSERT WITH CHECK ((public.has_permission('contact_support'::text, store_id) AND ((created_by IS NULL) OR (created_by IN ( SELECT s.id
+   FROM public.staff s
+  WHERE ((s.user_id = auth.uid()) AND (s.store_id = support_requests.store_id)))))));
 
 
 --
@@ -15861,7 +15957,7 @@ CREATE POLICY "store staff can view own intake batches" ON public.piece_intake_b
 -- Name: support_requests store staff can view own support requests; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY "store staff can view own support requests" ON public.support_requests FOR SELECT USING (public.is_store_member(store_id));
+CREATE POLICY "store staff can view own support requests" ON public.support_requests FOR SELECT USING (public.has_permission('contact_support'::text, store_id));
 
 
 --
@@ -16622,6 +16718,14 @@ GRANT ALL ON FUNCTION public.gm_cash_log_guard() TO service_role;
 
 
 --
+-- Name: FUNCTION gm_client_ip(); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gm_client_ip() FROM PUBLIC;
+GRANT ALL ON FUNCTION public.gm_client_ip() TO service_role;
+
+
+--
 -- Name: FUNCTION gm_daily_label(p_op text, p_notes text, p_cm uuid, OUT op text, OUT notes text); Type: ACL; Schema: public; Owner: -
 --
 
@@ -16941,6 +17045,14 @@ GRANT ALL ON FUNCTION public.gm_next_voucher_no(p_store uuid, p_prefix text) TO 
 GRANT ALL ON FUNCTION public.gm_op_date() TO anon;
 GRANT ALL ON FUNCTION public.gm_op_date() TO authenticated;
 GRANT ALL ON FUNCTION public.gm_op_date() TO service_role;
+
+
+--
+-- Name: FUNCTION gm_op_date_change_guard(); Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON FUNCTION public.gm_op_date_change_guard() TO authenticated;
+GRANT ALL ON FUNCTION public.gm_op_date_change_guard() TO service_role;
 
 
 --
@@ -17311,7 +17423,6 @@ GRANT ALL ON FUNCTION public.login_email_for(p_username text, p_password text) T
 --
 
 REVOKE ALL ON FUNCTION public.lookup_email_by_username(p_username text) FROM PUBLIC;
-GRANT ALL ON FUNCTION public.lookup_email_by_username(p_username text) TO authenticated;
 GRANT ALL ON FUNCTION public.lookup_email_by_username(p_username text) TO service_role;
 
 
@@ -19020,5 +19131,5 @@ ALTER DEFAULT PRIVILEGES FOR ROLE supabase_admin IN SCHEMA public GRANT ALL ON T
 -- PostgreSQL database dump complete
 --
 
-\unrestrict sXxHYWDE5pyJXbvVWe7zzzLsGPrgXivJt6Zht0cnhdZtSfH9jzhttnGaPD1ywNl
+\unrestrict KFPQ0giLUirSUodhs5mXQCu4om2hGvesARYqZXchwcCi1pDCnSXqZbcTCV6Y9QB
 
