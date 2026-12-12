@@ -276,7 +276,7 @@ async function searchByInvoiceNumber() {
     <div class="flex items-center justify-between py-2 border-b border-outline-variant last:border-0">
       <div>
         <p class="font-data-mono font-bold text-[13px]">${gmEscapeHtml(i.invoice_number)}</p>
-        <p class="text-[11px] text-on-surface-variant">${TYPE_LABELS[i.type] || i.type} · ${gmFormatDateTime(i.created_at)}</p>
+        <p class="text-[11px] text-on-surface-variant">${gmEscapeHtml(TYPE_LABELS[i.type] || i.type)} · ${gmFormatDateTime(i.created_at)}</p>
       </div>
       <span class="font-data-mono font-bold text-[13px]">${fmt(i.total_amount)}</span>
     </div>`).join('');
@@ -472,7 +472,7 @@ async function loadReport() {
       const pct = totalExpenses > 0 ? Math.round((byCategory[cat] / totalExpenses) * 100) : 0;
       return `
         <div class="mb-4 last:mb-0">
-          <div class="flex justify-between mb-1 text-[13px]"><span>${cat}</span><span class="font-data-mono">${fmt(byCategory[cat])}</span></div>
+          <div class="flex justify-between mb-1 text-[13px]"><span>${gmEscapeHtml(cat)}</span><span class="font-data-mono">${fmt(byCategory[cat])}</span></div>
           <div class="h-2 bg-surface-container-low rounded-full overflow-hidden"><div class="h-full bg-secondary" style="width:${pct}%"></div></div>
         </div>`;
     }).join('');
@@ -517,7 +517,7 @@ async function loadReport() {
     document.getElementById('tax-empty').classList.add('hidden');
     taxTbody.innerHTML = taxRows.map(r => `
       <tr class="border-t border-outline-variant">
-        <td class="px-3 py-2 font-data-mono">${r.i.invoice_number}</td>
+        <td class="px-3 py-2 font-data-mono">${gmEscapeHtml(r.i.invoice_number)}</td>
         <td class="px-3 py-2">${gmFormatDateTime(r.i.created_at)}</td>
         <td class="px-3 py-2 font-data-mono">${fmt(r.beforeTax)}</td>
         <td class="px-3 py-2 font-data-mono text-secondary">${fmt(r.tax)}</td>

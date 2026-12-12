@@ -456,7 +456,7 @@ async function build(from, to) {
     ${row('إجمالي المبيعات', money(salesTotal))}
     ${row('المرتجعات (' + returns.length + ')', money(-returnsTotal))}
     ${row('صافي المبيعات', money(netSales), ' class="tot"')}
-    ${Object.keys(payTotals).map(k => row('— ' + (PAY[k] || k), money(payTotals[k]))).join('')}
+    ${Object.keys(payTotals).map(k => row('— ' + (PAY[k] || gmEscapeHtml(k)), money(payTotals[k]))).join('')}
     ${row('المحصّل فعلاً من فواتير البيع', money(collected))}
     ${row('بقي ديناً على الزبائن من فواتير الفترة', money(salesTotal - collected))}
     ${cancR.count ? row('فواتير ملغاة (غير محسوبة)', cancR.count) : ''}

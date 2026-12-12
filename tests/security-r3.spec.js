@@ -146,3 +146,20 @@ test('stock list on a phone shows an unknown piece status as text', async ({ pag
   await page.waitForTimeout(300);
   expect(await page.evaluate(() => window.__pwned)).toBeUndefined();
 });
+
+// Admin / report pages scan (2026-12-12): an invoice number or an expense category with markup is shown as text.
+test('reports page shows an invoice number and an expense category with markup as text', async ({ page }) => {
+  const now = new Date().toISOString();
+  await install(page, { db: {
+    stores: [{ id: STORE, currency: 'USD', name: 'محل' }],
+    staff: [{ id: STAFF, user_id: USER, store_id: STORE, role: 'owner', permissions: {} }],
+    user_profiles: [{ id: USER, privacy_accepted_at: '2026-01-01' }],
+    invoices: [{ id: 'i1', store_id: STORE, type: 'sale', status: 'completed', payment_method: 'cash', total_amount: 115, vat_amount: 15, created_at: now,
+      invoice_number: '<img src=x onerror="window.__pwned=1">' }],
+    invoice_items: [], customer_debts: [],
+    expense_entries: [{ id: 'e1', store_id: STORE, amount: 10, created_at: now, category: { name: '<img src=y onerror="window.__pwned2=1">' } }] } });
+  await page.goto('/reports-ar.html');
+  await page.waitForTimeout(1500);
+  expect(await page.evaluate(() => [window.__pwned, window.__pwned2])).toEqual([undefined, undefined]);
+  expect(await page.locator('img[src="x"], img[src="y"]').count()).toBe(0);
+});
