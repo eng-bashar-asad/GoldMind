@@ -175,11 +175,16 @@ jobs:
         run: |
           mkdir -p /tmp/cw app/android/app/libs
           curl -fsSL --retry 3 -o /tmp/cw/api.rar "https://www.chainway.net/download/SDKs-Android/API_Ver20251103.rar"
+          # pinned like the Urovo and Zebra SDKs (security scan 2026-12-12): a changed file is not built in
+          if ! echo "f6c4998167917cd2314d6b78649bf8b68516d7456561d6faf79fe97be0c75f43  /tmp/cw/api.rar" | sha256sum -c -; then
+            echo "::warning::Chainway SDK archive changed - building without Chainway RFID"; exit 1
+          fi
           cd /tmp/cw
           if ! (command -v unrar >/dev/null && unrar x -o+ api.rar >/dev/null) && ! 7z x -y api.rar >/dev/null; then
             sudo apt-get install -y -qq unrar-free >/dev/null && unrar-free -x api.rar
           fi
-          cp /tmp/cw/*.aar "$GITHUB_WORKSPACE/app/android/app/libs/"
+          # only the one library the archive is known to hold, never whatever else it might contain
+          cp "$(find /tmp/cw -name 'DeviceAPI_ver20251103_release.aar' | head -1)" "$GITHUB_WORKSPACE/app/android/app/libs/"
           ls -la "$GITHUB_WORKSPACE/app/android/app/libs/"
 
       # RFID on Urovo handhelds (DT50P, sold as Tagway THS 3.0): Urovo's URFIDLibrary from their
@@ -228,19 +233,28 @@ jobs:
             echo "::warning::ANDROID_KEYSTORE_BASE64 not set - using a temporary debug key (updates will need a reinstall)"
           fi
 
-      - name: Build debug APK
+      # A release build (security scan 2026-12-12): not debuggable, so no WebView inspection or run-as on a
+      # shop device. Same permanent key, so it installs over the current app. Without the key (secret not set)
+      # a release build would be unsigned and uninstallable, so that case still builds the debug APK.
+      - name: Build APK
         working-directory: app/android
         env:
           GM_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
+          if [ -n "$GM_KEYSTORE_PATH" ]; then
+            ./gradlew assembleRelease --no-daemon
+            echo "GM_APK=app/build/outputs/apk/release/app-release.apk" >> "$GITHUB_ENV"
+          else
+            ./gradlew assembleDebug --no-daemon
+            echo "GM_APK=app/build/outputs/apk/debug/app-debug.apk" >> "$GITHUB_ENV"
+          fi
 
       - name: Collect APK
         working-directory: app/android
         run: |
           mkdir -p ../../apk-output
-          cp app/build/outputs/apk/debug/app-debug.apk ../../apk-output/GoldMind.apk
+          cp "$GM_APK" ../../apk-output/GoldMind.apk
 
       - name: Publish/refresh download release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
