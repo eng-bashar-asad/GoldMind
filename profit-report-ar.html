@@ -424,13 +424,16 @@ async function applyFilters() {
   const green = 'background:#E8F3E6;color:#14532d;', red = 'background:#FBEAEA;color:#7f1d1d;';
   // ---- movement summary for the owner: sales by karat (customers / traders), profit, stock by karat now
   const to24 = (w, k) => (Number(w) || 0) * (Number(k) || 0) / 24;
-  const group2 = (list, keyOf, add) => { const m = {}; list.forEach(x => { const k = keyOf(x); add(m[k] || (m[k] = { g: 0, a: 0, p: 0, amt: 0, profit: 0 }), x); }); return m; };
+  const group2 = (list, keyOf, add) => { const m = {}; list.forEach(x => { const k = keyOf(x); add(m[k] || (m[k] = { g: 0, s: 0, a: 0, p: 0, amt: 0, profit: 0 }), x); }); return m; };
   const sortK = m => Object.keys(m).sort((a, b) => (Number(b) || -1) - (Number(a) || -1));
   const custK = group2(rows, r => r.k == null ? '—' : String(r.k), (t, r) => { t.g += r.g; t.a += r.a; t.p += to24(r.a, r.k); t.amt += r.revenue; t.profit += r.profit; });
-  const trK = group2(wholesale, r => r.m.karat == null ? '—' : String(r.m.karat), (t, r) => { t.g += r.gross; t.a += r.billed; t.p += Number(r.m.gold_24k_equivalent) || to24(r.billed, r.m.karat); t.amt += r.fee; t.profit += r.profit; });
-  const kTable = (title, head, m, note) => { const t = { g: 0, a: 0, p: 0, amt: 0, profit: 0 }; const ks = sortK(m);
-    const out = ks.map(k => { const r = m[k]; Object.keys(t).forEach(f => t[f] += r[f]); return { cells: [escH(k), f3(r.g), f3(r.a), f3(r.p), f2(r.amt), f2(r.profit)] }; });
-    if (ks.length) out.push({ total: true, cells: ['المجموع', f3(t.g), f3(t.a), f3(t.p), f2(t.amt), f2(t.profit)] });
+  const trK = group2(wholesale, r => r.m.karat == null ? '—' : String(r.m.karat), (t, r) => { t.g += r.gross; t.s += r.pieceAcc || 0; t.a += r.billed; t.p += Number(r.m.gold_24k_equivalent) || to24(r.billed, r.m.karat); t.amt += r.fee; t.profit += r.profit; });
+  // withStock: the traders' table also shows the pieces' accounting weight in stock — the trader is charged on the
+  // standing weight, so the gold difference only shows against the stock weight (بشار 2026-12-12)
+  const kTable = (title, head, m, note, withStock) => { const t = { g: 0, s: 0, a: 0, p: 0, amt: 0, profit: 0 }; const ks = sortK(m);
+    const cells = (label, r) => [label, f3(r.g)].concat(withStock ? [f3(r.s)] : [], [f3(r.a), f3(r.p), f2(r.amt), f2(r.profit)]);
+    const out = ks.map(k => { const r = m[k]; Object.keys(t).forEach(f => t[f] += r[f] || 0); return { cells: cells(escH(k), r) }; });
+    if (ks.length) out.push({ total: true, cells: cells('المجموع', t) });
     return table(title, head, out, note); };
   const stockK = {};
   const addS = (k, w, col) => { const r = stockK[k] || (stockK[k] = { pieces: 0, scrap: 0 }); r[col] += Number(w) || 0; };
@@ -444,7 +447,7 @@ async function applyFilters() {
     <div class="px-1 font-bold text-[15px]">ملخص الحركة للفترة${boxFilter ? ' — الصندوق: ' + escH(boxFilter) : ''}</div>
     ${boxFilter ? '<p class="px-1 text-[12px] text-on-surface-variant">كل الأرقام لهذا الصندوق فقط: القطع المبيعة منه، والقطع الخارجة منه للتجار، ورصيده الآن. المصاريف وشراء الكسر والخصومات للمحل كله فلا تدخل هنا.</p>' : ''}
     ${kTable('مبيعات الزبائن حسب العيار', ['العيار', 'الوزن القائم', 'الوزن المحاسبي', 'ما يعادل عيار 24', 'المبلغ', 'الربح'], custK, 'المبلغ شامل الضريبة، والمرتجعات مخصومة.')}
-    ${kTable('بضاعة خرجت للتجار حسب العيار', ['العيار', 'الوزن القائم', 'الوزن المحسوب على التاجر', 'ما يعادل عيار 24', 'قيمة المصنعية', 'الربح'], trK, 'الربح = ربح المصنعية + فرق وزن الذهب، كما في جدول التجار أدناه.')}
+    ${kTable('بضاعة خرجت للتجار حسب العيار', ['العيار', 'الوزن القائم', 'الوزن المحاسبي بالمخزن', 'الوزن المحسوب على التاجر', 'ما يعادل عيار 24', 'قيمة المصنعية', 'الربح'], trK, 'الربح = ربح المصنعية + فرق وزن الذهب (الوزن المحسوب على التاجر − الوزن المحاسبي بالمخزن)، كما في جدول التجار أدناه.', true)}
     ${table('صافي ربح المبيعات', ['البند', 'الربح'], [
       { cells: ['ربح مبيعات الزبائن', f2(retail.profit)] },
       { cells: ['ربح البضاعة الخارجة للتجار', f2(ws.profit)] },

@@ -34,8 +34,9 @@ test('movement summary: by karat, total sales profit, stock now split', async ({
   expect(await cells('مبيعات الزبائن حسب العيار', /^18/)).toEqual(['18', '10.000', '9.000', '6.750', '1000.00', '235.00']);
   // 21k: 2 g → 1.75 g 24k, 300; profit 300 − 200 − 10 = 90
   expect(await cells('مبيعات الزبائن حسب العيار', 'المجموع')).toEqual(['المجموع', '12.000', '11.000', '8.500', '1300.00', '325.00']);
-  // traders 18k: 10 g billed, 7.5 g 24k, making 150, profit 96 + 75 = 171
-  expect(await cells('بضاعة خرجت للتجار حسب العيار', /^18/)).toEqual(['18', '10.000', '10.000', '7.500', '150.00', '171.00']);
+  // traders 18k: 10 g standing, 9 g accounting weight in stock (shown, so the 1 g difference is visible),
+  // 10 g billed, 7.5 g 24k, making 150, profit 96 + 75 = 171
+  expect(await cells('بضاعة خرجت للتجار حسب العيار', /^18/)).toEqual(['18', '10.000', '9.000', '10.000', '7.500', '150.00', '171.00']);
   expect(await cells('صافي ربح المبيعات', 'صافي ربح كل المبيعات')).toEqual(['صافي ربح كل المبيعات', '496.00']);
   // stock: 100 g pieces + 20 g scrap = 120 g 18k → 90 g 24k
   expect(await cells('رصيد الذهب الآن حسب العيار', /^18/)).toEqual(['18', '100.000', '20.000', '120.000', '90.000']);
