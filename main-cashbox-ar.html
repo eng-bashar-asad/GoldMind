@@ -230,6 +230,9 @@ function setPeriod(period) {
   loadEntries();
 }
 
+// currency is shown in many places on this page: keep only a letter code (security scan 2026-12-12; the
+// database refuses anything else too)
+function gmCurOnly(m) { ['currency', 'fx_currency'].forEach(k => { if (m && m[k] != null) m[k] = String(m[k]).replace(/[^A-Za-z]/g, '').slice(0, 3); }); return m; }
 async function loadEntries() {
   const { start, end } = computeRange(currentPeriod);
 
@@ -249,7 +252,7 @@ async function loadEntries() {
     return;
   }
 
-  const entries = gmCollapseMovements(data);
+  const entries = gmCollapseMovements((data || []).map(gmCurOnly));
   MC.entries = entries; MC.store = store; MC.base = (store && store.currency) || 'AED';
   mcRender();
   document.getElementById('entries-count').textContent = entries.length;

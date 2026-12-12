@@ -112,7 +112,7 @@ async function bkList() {
     BK.files = (await bkCall({ action: 'list' })).files || [];
   } catch (e) { el.innerHTML = `<p class="p-4 text-[13px] text-error">تعذّر تحميل النسخ: ${esc(e.message)}</p>`; return; }
   if (!BK.files.length) { el.innerHTML = '<p class="p-4 text-[13px] text-on-surface-variant">لا توجد نسخ بعد. أول نسخة تلقائية تُحفظ الليلة الساعة 3 فجراً، أو اضغط «نسخة الآن».</p>'; return; }
-  el.innerHTML = BK.files.map(f => `<button type="button" class="bk-file ${BK.file === f.name ? 'on' : ''}" onclick="bkOpen('${esc(f.name)}')">
+  el.innerHTML = BK.files.map(f => `<button type="button" class="bk-file ${BK.file === f.name ? 'on' : ''}" onclick="bkOpen(${esc(JSON.stringify(String(f.name)))})">
       <span class="font-semibold text-[13.5px]">${esc(bkLabel(f.name))}</span>
       <span class="text-[11.5px] text-on-surface-variant bk-num">${f.size ? (f.size / 1024 / 1024).toFixed(2) + ' MB' : ''}</span></button>`).join('');
 }

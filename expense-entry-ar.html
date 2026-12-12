@@ -456,7 +456,7 @@ async function loadList() {
       <div class="text-left">
         <div class="font-bold font-data-mono text-[13px]" dir="ltr">${r.fxCur ? esc(r.fxAmt.toLocaleString('en-US', { maximumFractionDigits: 2 }) + ' ' + r.fxCur) : money(r.amount)}</div>
         ${r.fxCur ? `<div class="text-[10px] text-on-surface-variant font-data-mono" dir="ltr">= ${money(r.amount)}</div>` : ''}
-        ${r.gift && canGift ? `<button type="button" onclick="revertGift('${r.gift.id}', '${esc(r.gift.barcode || '').replace(/'/g, '')}')" class="text-[11px] text-primary underline">إرجاع إلى المخزن</button>` : ''}
+        ${r.gift && canGift ? `<button type="button" onclick="revertGift('${r.gift.id}', ${esc(JSON.stringify(String(r.gift.barcode || '')))})" class="text-[11px] text-primary underline">إرجاع إلى المخزن</button>` : ''}
         ${!r.gift && r.id && canExpense ? `<button type="button" onclick="editExpense('${r.id}')" class="text-[11px] text-primary underline">تعديل</button> · <button type="button" onclick="deleteExpense('${r.id}')" class="text-[11px] text-error underline">حذف</button>` : ''}
       </div>
     </div>

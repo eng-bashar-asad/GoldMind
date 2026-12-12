@@ -85,3 +85,37 @@ test('invoice list on a phone shows a customer name with markup as plain text', 
   await page.waitForTimeout(300);
   expect(await page.evaluate(() => window.__pwned)).toBeUndefined();
 });
+
+// Cash pages scan (2026-12-12): a gift's barcode can't break out of the return-to-stock click handler,
+// and a currency with markup is not drawn as HTML in the daily cash box.
+test('gift return button: a barcode with a quote does not run code', async ({ page }) => {
+  const evil = "');window.__pwned=1;//";
+  const now = new Date().toISOString();
+  await install(page, { db: {
+    stores: [{ id: STORE, currency: 'USD', name: 'محل' }],
+    staff: [{ id: STAFF, user_id: USER, store_id: STORE, role: 'owner', permissions: {} }],
+    user_profiles: [{ id: USER, privacy_accepted_at: '2026-01-01' }],
+    expense_categories: [{ id: 'cat1', store_id: STORE, name: 'هدايا' }],
+    expense_entries: [{ id: 'e1', store_id: STORE, amount: 50, category_id: 'cat1', category: { name: 'هدايا' }, created_at: now }],
+    inventory_gifts: [{ id: 'g1', store_id: STORE, barcode: evil, recipient: 'x', total_cost: 50, status: 'active', expense_entry_id: 'e1', created_at: now }] },
+    rpc: { revert_gift: () => ({ body: null }) } });
+  let asked = '';
+  page.on('dialog', (d) => { asked = d.message(); d.dismiss(); });
+  await page.goto('/expense-entry-ar.html');
+  await page.click('text=إرجاع إلى المخزن');
+  await expect.poll(() => asked).toContain(evil); // the barcode arrives as plain text in the confirm
+  expect(await page.evaluate(() => window.__pwned)).toBeUndefined();
+});
+
+test('daily cash box: a currency with markup is not drawn as HTML', async ({ page }) => {
+  await install(page, { db: {
+    stores: [{ id: STORE, currency: 'AED', name: 'محل' }],
+    staff: [{ id: STAFF, user_id: USER, store_id: STORE, role: 'owner', permissions: {} }],
+    user_profiles: [{ id: USER, privacy_accepted_at: '2026-01-01' }],
+    daily_cash_log: [{ id: 'd1', store_id: STORE, direction: 'in', amount: 5, currency: '<img src=x onerror="window.__pwned=1">', operation_type: 'بيع', created_at: new Date().toISOString() }] } });
+  await page.goto('/daily-cashbox-ar.html');
+  await expect(page.getByText('بيع').first()).toBeVisible();
+  await page.waitForTimeout(300);
+  expect(await page.evaluate(() => window.__pwned)).toBeUndefined();
+  expect(await page.locator('img[src="x"]').count()).toBe(0);
+});

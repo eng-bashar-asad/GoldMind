@@ -422,6 +422,9 @@ html:root body #cashbox-table tbody :is(.dc-amt-in,.dc-amt-out) *{color:inherit!
 
 <script>
 let currentDirection = 'in';
+// currency is shown in many places on this page: keep only a letter code (security scan 2026-12-12; the
+// database refuses anything else too)
+function gmCurOnly(m) { ['currency', 'fx_currency'].forEach(k => { if (m && m[k] != null) m[k] = String(m[k]).replace(/[^A-Za-z]/g, '').slice(0, 3); }); return m; }
 let allEntries = []; // every entry ever (for computing running balance)
 let todayEntries = []; // entries for the currently selected day
 let canManageDates = false; // add an entry on a past day: owner or 'backdate_entries'
@@ -768,7 +771,7 @@ async function loadAll() {
     return;
   }
 
-  allEntries = data || [];
+  allEntries = (data || []).map(gmCurOnly);
   renderAll();
 }
 

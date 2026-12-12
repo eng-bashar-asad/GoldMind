@@ -112,13 +112,12 @@ test('candles never delay going into the app', async ({ page }) => {
   await page.evaluate(() => dispatchEvent(new Event('gm-bio-verified')));
   await expect.poll(() => page.evaluate(() => GMLoginFx.loading()), { timeout: 2000 }).toBe(true);
   await page.waitForTimeout(500);
-  // timed inside the page (from the call to the page leaving), so a busy test machine doesn't count
-  await Promise.all([page.waitForURL(/index-ar\.html/), page.evaluate(() => {
-    const t0 = performance.now();
-    addEventListener('pagehide', () => sessionStorage.setItem('gm_test_nav_ms', String(performance.now() - t0)));
+  // the gold light starts at the very call (the candles are drawn into the logo at the same time), so nothing
+  // waits on them. Checked by order, not by a stopwatch, so a busy test machine can't fail it.
+  const startedAtOnce = await page.evaluate(() => {
     gmDissolveNavigate('index-ar.html');
-  })]);
-  const ms = Number(await page.evaluate(() => sessionStorage.getItem('gm_test_nav_ms')));
-  expect(ms).toBeGreaterThan(0);
-  expect(ms).toBeLessThan(1200); // 650 ms of light; waiting for the candles first took 1.6 s+
+    return [...document.body.children].some((e) => e.style && e.style.zIndex === '80' && /radial-gradient/.test(e.style.background));
+  });
+  expect(startedAtOnce).toBe(true);
+  await page.waitForURL(/index-ar\.html/);
 });

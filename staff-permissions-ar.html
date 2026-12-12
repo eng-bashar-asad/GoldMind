@@ -350,7 +350,7 @@ function renderStaffCard(staff) {
         </button>
         <p class="text-[11px] text-on-surface-variant">${isOwner ? 'مالك المتجر — كل الصلاحيات' : (staff.user_id ? 'موظف' : 'موظف بدون حساب دخول')}${staff.suspended_at ? ' <span class="inline-block text-[10.5px] font-bold px-2 rounded-full" style="background:rgba(198,40,40,.14);color:#B42318">موقوف مؤقتاً</span>' : ''}</p>
       </div>
-      ${(!isOwner && staff.id !== currentStaffId) ? `<button type="button" onclick="deleteStaff('${staff.id}', '${gmEscapeHtml(staff.full_name || 'هذا الموظف').replace(/'/g, "\\'")}')" class="text-error shrink-0" title="حذف الموظف">
+      ${(!isOwner && staff.id !== currentStaffId) ? `<button type="button" onclick="deleteStaff('${staff.id}', ${gmEscapeHtml(JSON.stringify(String(staff.full_name || 'هذا الموظف')))})" class="text-error shrink-0" title="حذف الموظف">
         <span class="material-symbols-outlined" style="font-size:20px;">person_remove</span>
       </button>` : ''}
       <span class="material-symbols-outlined ${isOwner ? 'text-secondary' : 'text-outline'} ${(!isOwner && staff.id !== currentStaffId) ? '' : 'mr-auto'} shrink-0" style="font-variation-settings: 'FILL' ${isOwner ? 1 : 0};">badge</span>
